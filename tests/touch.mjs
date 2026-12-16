@@ -1,0 +1,65 @@
+// Touch test: a phone (touch buttons, rotation) and a touchscreen laptop (mouse <-> touch switching).
+// Usage: node tests/touch.mjs [--dist]
+import { chromium, devices } from 'playwright';
+import { createServer, preview } from 'vite';
+
+const useDist = process.argv.includes('--dist');
+const server = useDist ? await preview({ preview: { port: 0 }, logLevel: 'error' }) : await createServer({ server: { port: 0 }, logLevel: 'error' });
+if (!useDist) await server.listen();
+const url = server.resolvedUrls.local[0] + 'index.html';
+const launch = (channel) => chromium.launch({ channel, args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
+const browser = await launch(process.env.PW_CHANNEL || 'chrome').catch(() => launch('msedge')).catch(() => launch(undefined));
+
+let failed = 0;
+const check = (name, ok, extra = '') => { console.log(`${ok ? '✓' : '✗'} ${name}${extra ? '  ' + extra : ''}`); if (!ok) failed++; };
+
+async function open(ctxOpts) {
+  const ctx = await browser.newContext(ctxOpts), page = await ctx.newPage(), errors = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  await page.goto(url);
+  await page.waitForFunction(() => document.querySelector('#loading')?.textContent === '世界已生成', null, { timeout: 240000 });
+  const vp = page.viewportSize();
+  const tapOrClick = (x, y) => (ctxOpts.isMobile ? page.touchscreen.tap(x, y) : page.mouse.click(x, y));
+  await (ctxOpts.isMobile ? page.tap('#bnew') : page.click('#bnew'));
+  for (let i = 0; i < 40 && !(await page.$eval('#story', (e) => e.classList.contains('hide'))); i++) { await tapOrClick(vp.width / 2, vp.height / 2); await page.waitForTimeout(300); }
+  await page.evaluate(async () => { const g = window.__game; while (g.dlg.open) { g.dlg.q = []; document.querySelector('#dialog').click(); await new Promise((r) => setTimeout(r, 50)); } });
+  // the game is alive when frames keep coming (software GL in CI renders a few frames a second, and none while the first shaders compile) and no error was thrown since the last look
+  const alive = async () => { const f = await page.evaluate(async () => { const g = window.__game, f0 = g.renderer.info.render.frame, t0 = performance.now(); while (g.renderer.info.render.frame - f0 < 2 && performance.now() - t0 < 10000) await new Promise((r) => setTimeout(r, 200)); return g.renderer.info.render.frame - f0; }); const e = errors.splice(0); return { ok: f > 0 && !e.length, info: `${f} frames${e.length ? ', error: ' + e[0] : ''}` }; };
+  const btn = (label) => page.evaluate((label) => { const b = [...document.querySelectorAll('#tc .tb')].find((x) => x.textContent === label); if (!b) return null; const r = b.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; }, label);
+  const tapBtn = async (label) => { const p = await btn(label); if (!p) throw new Error('no touch button ' + label); await page.touchscreen.tap(p.x, p.y); await page.waitForTimeout(150); };
+  const state = () => page.evaluate(() => ({ touchUI: document.body.classList.contains('touch'), tcShown: !document.querySelector('#tc')?.classList.contains('hide'), locked: !!document.pointerLockElement, yaw: window.__game.cam.yaw, aim: window.__game.P.aim }));
+  return { ctx, page, vp, alive, tapBtn, state };
+}
+
+try {
+  // ---- phone ----
+  {
+    const { ctx, page, vp, alive, tapBtn, state } = await open({ ...devices['Pixel 7'] });
+    let a = await alive(); check('phone: game runs with touch controls', a.ok && (await state()).tcShown, a.info);
+    for (let i = 0; i < 3; i++) await tapBtn('攻');
+    a = await alive(); check('phone: 攻 button', a.ok, a.info);
+    await tapBtn('弓'); const aimed = await page.waitForFunction(() => window.__game.P.aim, null, { timeout: 8000 }).then(() => true, () => false); await tapBtn('攻'); a = await alive(); await tapBtn('弓');
+    check('phone: 弓 button aims and shoots', a.ok && aimed, a.info + (aimed ? '' : ', not aiming'));
+    await page.setViewportSize({ width: vp.height, height: vp.width }); a = await alive(); check('phone: rotate to landscape', a.ok, a.info);
+    await page.setViewportSize(vp); a = await alive(); check('phone: rotate back', a.ok, a.info);
+    await tapBtn('☰'); await tapBtn('横'); a = await alive(); check('phone: 横 button', a.ok, a.info);
+    await ctx.close();
+  }
+  // ---- touchscreen laptop: fine pointer, but touch events exist ----
+  {
+    const { ctx, page, alive, state } = await open({ viewport: { width: 1280, height: 720 }, hasTouch: true });
+    // Playwright's hasTouch also makes the pointer coarse, so the page starts in touch mode here; a mouse click must hand control back
+    await page.mouse.click(900, 360); await page.waitForTimeout(300);
+    let s = await state(); check('laptop: mouse click switches to mouse controls', !s.touchUI && !s.tcShown && s.locked, JSON.stringify(s));
+    const y0 = s.yaw; for (let i = 0; i < 10; i++) { await page.mouse.move(900 + i * 25, 360); await page.waitForTimeout(30); }
+    let a = await alive(); s = await state(); check('laptop: mouse turns the camera', a.ok && Math.abs(s.yaw - y0) > 0.05, a.info);
+    await page.touchscreen.tap(900, 300); await page.waitForTimeout(300); s = await state();
+    check('laptop: touch switches back to touch controls', s.touchUI && s.tcShown && !s.locked && !(await page.$eval('#menu', (m) => !m.classList.contains('hide'))), JSON.stringify(s));
+    await page.mouse.click(900, 360); await page.waitForTimeout(300); s = await state(); a = await alive();
+    check('laptop: and back to the mouse', a.ok && !s.touchUI && s.locked, a.info);
+    await ctx.close();
+  }
+} catch (e) { check('touch test ran', false, e.message); }
+await browser.close(); await server.close();
+console.log(failed ? `\n${failed} check(s) failed` : '\nall touch checks passed');
+process.exit(failed ? 1 : 0);

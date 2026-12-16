@@ -1,7 +1,8 @@
 // 天轴回响 — original open-world adventure. All content original.
 import { $, S } from '../core/util.js';
 import { VW, toUI, toggleLandscape } from '../core/renderer.js';
-import { T, dlg, isTouch } from '../core/state.js';
+import { T, dlg, isTouch, canTouch, setTouchMode } from '../core/state.js';
+import { canvas } from '../core/renderer.js';
 import { audio } from '../core/audio.js';
 import { act } from '../player/input.js';
 import { wishDir } from '../player/locomotion.js';
@@ -11,8 +12,8 @@ import { owlHint } from './flow.js';
 
 // ---------- touch controls ----------
 S.touchBtns = null;
-if (isTouch) {
-  $('#hint').textContent = '左侧拖动移动 · 右侧滑动转视角';
+if (canTouch) {
+  const mouseHint = $('#hint').textContent;
   const css = document.createElement('style');
   css.textContent = `#tc{position:fixed;inset:0;z-index:3;touch-action:none}
   .tb{position:absolute;width:64px;height:64px;border-radius:50%;background:rgba(10,22,28,.5);border:1.5px solid rgba(242,198,109,.6);color:#fff;font:700 18px "Noto Serif SC",serif;display:grid;place-items:center;touch-action:none;-webkit-tap-highlight-color:transparent}
@@ -27,7 +28,18 @@ if (isTouch) {
   body.touch #ability{bottom:auto;top:58px;right:12px;transform:scale(.8);transform-origin:top right} body.touch #weapon{bottom:auto;top:66px;left:20px;font-size:12px} body.touch #weapon b{font-size:14px}
   body.touch #quest{top:150px;font-size:12px} body.touch #compass{top:6px} body.touch #prompt{top:auto;bottom:230px}
   body.touch #dialog{bottom:2%;font-size:15px} body.touch #hint{display:none} body.touch #toasts{top:130px;left:12px} body.touch #toasts div{font-size:12px} body.touch #compass{width:38vw;left:38%} body.touch #region b{font-size:28px}`;
-  document.head.appendChild(css); document.body.classList.add('touch');
+  document.head.appendChild(css);
+  // switch between touch and mouse controls by whichever input was used last
+  const applyMode = (on) => { setTouchMode(on); document.body.classList.toggle('touch', on); $('#hint').textContent = on ? '左侧拖动移动 · 右侧滑动转视角' : mouseHint; };
+  applyMode(isTouch);
+  addEventListener('pointerdown', (e) => {
+    if (e.pointerType === 'touch' && !isTouch) { applyMode(true); if (document.pointerLockElement) document.exitPointerLock(); }
+    else if (e.pointerType === 'mouse' && isTouch && tc.contains(e.target)) {
+      // a mouse click on the touch layer: hand control back to the mouse and lock the pointer for camera look
+      e.stopPropagation(); e.preventDefault(); applyMode(false);
+      try { const r = canvas.requestPointerLock(); if (r && r.catch) r.catch(() => {}); } catch (_) {}
+    }
+  }, true);
   const tc = document.createElement('div'); tc.id = 'tc'; tc.className = 'hide'; document.body.appendChild(tc);
   const joy = document.createElement('div'); joy.id = 'joy'; joy.innerHTML = '<i></i>'; tc.appendChild(joy);
   const R = (r, b) => `right:calc(${r}px + env(safe-area-inset-right));bottom:calc(${b}px + env(safe-area-inset-bottom))`;

@@ -45,7 +45,7 @@ import './game/touch.js';
 import './player/animation.js';
 import { $, S, angDiff, clamp, lerp, rr } from './core/util.js';
 import { camera, renderer, scene } from './core/renderer.js';
-import { P, Q, T, dayNight, dlg, isTouch, perf } from './core/state.js';
+import { P, Q, T, dayNight, dlg, isTouch, canTouch, perf } from './core/state.js';
 import { closePanels, toast, uiOpen } from './core/hud.js';
 import { emit, updateParticles } from './core/particles.js';
 import { audio } from './core/audio.js';
@@ -155,7 +155,7 @@ function frame(now) {
 }
 // show touch layer when game starts
 const _go = startGame;
-if (isTouch) { const obs = new MutationObserver(() => { const tc = $('#tc'); if (tc) tc.classList.toggle('hide', !$('#hud') || $('#hud').classList.contains('hide') || uiOpen()); }); obs.observe(document.body, { subtree: true, attributes: true, attributeFilter: ['class'] }); }
+if (canTouch) { const obs = new MutationObserver(() => { const tc = $('#tc'); if (tc) tc.classList.toggle('hide', !isTouch || !$('#hud') || $('#hud').classList.contains('hide') || uiOpen()); }); obs.observe(document.body, { subtree: true, attributes: true, attributeFilter: ['class'] }); }
 // compile shaders while the title is up so the first gameplay frames don't stall
 $('#loading').textContent = '正在准备画面……';
 (renderer.compileAsync ? renderer.compileAsync(scene, camera) : Promise.resolve()).catch(() => {}).finally(() => { $('#loading').textContent = '世界已生成'; });

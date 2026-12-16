@@ -68,6 +68,14 @@ try {
     // walk forward
     const z0 = g.P.pos.z; g.keys.add('KeyW'); g.sim(60, 1 / 60); g.keys.delete('KeyW');
     out.moved = Number.isFinite(g.P.pos.x) && Number.isFinite(g.P.pos.z);
+    // combat input through the real update path: attack combo, then bow aim + shoot
+    const cv = g.renderer.domElement, md = (b) => cv.dispatchEvent(new MouseEvent('mousedown', { button: b, bubbles: true })), mu = (b) => dispatchEvent(new MouseEvent('mouseup', { button: b }));
+    try {
+      for (let i = 0; i < 3; i++) { md(0); g.sim(20, 1 / 60); mu(0); }
+      md(2); g.sim(20, 1 / 60); out.aimed = g.P.aim; md(0); g.sim(5, 1 / 60); mu(0); mu(2); g.sim(20, 1 / 60);
+      out.combat = Number.isFinite(g.P.pos.x);
+    } catch (e) { out.combat = false; out.combatErr = e.message; }
+    if (!document.querySelector('#menu').classList.contains('hide')) document.querySelector('#menu [data-close]').click();
     // shrine: gain ability 0, then leave
     g.enterShrine(g.SHRINES[0]); await wait(1500);
     out.ability = !!g.P.abil[0];
@@ -85,6 +93,7 @@ try {
     return out;
   });
   check('player simulation stays finite', r.moved);
+  check('attack and bow input', r.combat && r.aimed, r.combatErr || (r.aimed ? '' : 'bow did not aim'));
   check('shrine grants ability', r.ability);
   check('menus open', r.menu);
   check('cooking panel opens', r.cook);
