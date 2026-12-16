@@ -103,6 +103,8 @@ async function playShrine(id) {
   await interact('进入回响试炼 · ' + s.name, () => window.__game.dlg.open, `enter ${s.name}`);
   const intro = await ev(() => window.__story.clearDialog());
   await until((ox) => window.__game.P.pos.x > ox - 50, s.ox, 5000, `inside ${s.name}`);
+  if (id < 3) check(`${s.name}: ability granted on entry`, await ev((i) => window.__game.P.abil[i], id), intro[0] || '');
+  else check(`${s.name}: foes appear`, await ev(() => window.__game.enemies.filter((e) => e.shrine === window.__game.SHRINES[3] && e.alive).length === 4), intro[0] || '');
   if (id === 3) { // 战之试: defeat every foe, then the core appears
     const left = await ev(async () => {
       const g = window.__game, st = window.__story, s = g.SHRINES[3];
@@ -118,8 +120,6 @@ async function playShrine(id) {
     must('战之试: every foe defeated', left === 0, `${left} left`);
     await until(() => window.__game.SHRINES[3].orb.visible, null, 3000, 'core appears');
   }
-  const abil = await ev((i) => (i < 3 ? window.__game.P.abil[i] : true), id);
-  check(`${s.name}: ability granted on entry`, abil, intro[0] || '');
   await interact('触碰回响之核', () => window.__game.dlg.open, `touch the core in ${s.name}`);
   const reward = await ev(() => window.__story.clearDialog(0)); // first choice: a new heart
   await until((ox) => window.__game.P.pos.x < ox - 500, s.ox, 8000, `back outside after ${s.name}`);
