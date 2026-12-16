@@ -1,0 +1,43 @@
+# Phone performance: plays the production build as a Pixel 7 (landscape, touch, CPU slowed 4×,
+# software GL) and reports frame time, draw calls, triangles, texture memory and download size.
+# It measures the pull request's base branch the same way for comparison.
+name: Mobile perf
+on:
+  pull_request:
+  workflow_dispatch:
+jobs:
+  mobile-perf:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: Build this commit and main
+        run: |
+          npm ci && npm run build
+          BASE="origin/${{ github.base_ref || 'main' }}"
+          git worktree add /tmp/base "$BASE"
+          (cd /tmp/base && npm ci && npm run build)
+      # interleaved, so machine noise hits both sides alike; the script is this commit's, run in each tree
+      - name: Measure
+        timeout-minutes: 70
+        run: |
+          S=$PWD/tests/mobile-perf.mjs
+          for i in 1 2; do
+            (cd /tmp/base && timeout 900 node $S --dist > /tmp/base$i.json) || echo "base run $i failed"
+            timeout 900 node $S --dist > /tmp/head$i.json || echo "head run $i failed"
+          done
+      - name: Report
+        if: always()
+        run: |
+          node tests/mobile-perf-report.mjs /tmp/head1.json,/tmp/head2.json /tmp/base1.json,/tmp/base2.json | tee -a "$GITHUB_STEP_SUMMARY"
+          for f in base1 head1 base2 head2; do echo "### $f"; cat /tmp/$f.json 2>/dev/null || true; done
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: mobile-perf
+          path: /tmp/*.json
