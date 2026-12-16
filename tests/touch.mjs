@@ -1,13 +1,14 @@
 // Touch test: a phone (touch buttons, rotation) and a touchscreen laptop (mouse <-> touch switching).
-// Usage: node tests/touch.mjs [--dist]
+// Usage: node tests/touch.mjs [--dist] [--url=https://host/path/ (test a deployed copy)] [--gpu]
 import { chromium, devices } from 'playwright';
 import { createServer, preview } from 'vite';
 
-const useDist = process.argv.includes('--dist');
-const server = useDist ? await preview({ preview: { port: 0 }, logLevel: 'error' }) : await createServer({ server: { port: 0 }, logLevel: 'error' });
-if (!useDist) await server.listen();
-const url = server.resolvedUrls.local[0] + 'index.html';
-const launch = (channel) => chromium.launch({ channel, args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
+const useDist = process.argv.includes('--dist'), remote = process.argv.find((a) => a.startsWith('--url='))?.slice(6);
+const server = remote ? null : useDist ? await preview({ preview: { port: 0 }, logLevel: 'error' }) : await createServer({ server: { port: 0 }, logLevel: 'error' });
+if (server && !useDist) await server.listen();
+const url = remote || server.resolvedUrls.local[0] + 'index.html';
+const gl = process.argv.includes('--gpu') ? ['--use-angle=d3d11', '--enable-gpu'] : ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'];
+const launch = (channel) => chromium.launch({ channel, args: [...gl, '--ignore-gpu-blocklist'] });
 const browser = await launch(process.env.PW_CHANNEL || 'chrome').catch(() => launch('msedge')).catch(() => launch(undefined));
 
 let failed = 0;
@@ -60,6 +61,6 @@ try {
     await ctx.close();
   }
 } catch (e) { check('touch test ran', false, e.message); }
-await browser.close(); await server.close();
+await browser.close(); if (server) await server.close();
 console.log(failed ? `\n${failed} check(s) failed` : '\nall touch checks passed');
 process.exit(failed ? 1 : 0);
