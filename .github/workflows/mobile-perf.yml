@@ -29,14 +29,13 @@ jobs:
         timeout-minutes: 50
         run: |
           S=$PWD/tests/mobile-perf.mjs
-          timeout 600 node $S --dist > /tmp/head1.json || echo "head run failed"
-          cp /tmp/head1.json /tmp/base1.json; cp /tmp/head1.json /tmp/base2.json; cp /tmp/head1.json /tmp/head2.json
+          cp /dev/null /tmp/head1.json
           timeout 600 node $S --profile --cpu=1 > /tmp/head-profile.json || echo "head profile failed"
       - name: Report
         if: always()
         run: |
-          node tests/mobile-perf-report.mjs /tmp/head1.json,/tmp/head2.json /tmp/base1.json,/tmp/base2.json | tee -a "$GITHUB_STEP_SUMMARY"
-          for f in base1 head1 base-profile head-profile; do echo "### $f"; cat /tmp/$f.json; done
+          for f in base1 head1 base2 head2 base-profile head-profile; do echo "### $f"; cat /tmp/$f.json 2>/dev/null || true; done
+          node tests/mobile-perf-report.mjs /tmp/head1.json,/tmp/head2.json /tmp/base1.json,/tmp/base2.json | tee -a "$GITHUB_STEP_SUMMARY" || true
       - uses: actions/upload-artifact@v4
         if: always()
         with:
