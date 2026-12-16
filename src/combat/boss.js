@@ -38,7 +38,7 @@ function damageBoss(d) {
 }
 function updateBoss(dt) {
   const near = !S.inShrine && Q.main >= 2 && boss.alive && P.pos.distanceTo(boss.home) < 70 && P.pos.y > CROWN.y - 6;
-  if (near && !boss.active) { boss.active = true; boss.g.visible = true; boss.hp = boss.maxHp; $('#bossbar').classList.remove('hide'); audio.mood = 'boss'; toast('蚀心苏醒了！'); if (!Q.bossIntro) { Q.bossIntro = 1; fn.say([{ n: '萤', t: '那就是蚀心……它的眼睛睁开时，用箭射它！它坠落后就用剑狠狠攻击！' }]); } }
+  if (near && !boss.active) { boss.active = true; boss.g.visible = true; boss.hp = boss.maxHp; $('#bossbar').firstChild.nodeValue = '蚀心 · 天轴之蚀'; $('#bossbar').classList.remove('hide'); audio.mood = 'boss'; toast('蚀心苏醒了！'); if (!Q.bossIntro) { Q.bossIntro = 1; fn.say([{ n: '萤', t: '那就是蚀心……它的眼睛睁开时，用箭射它！它坠落后就用剑狠狠攻击！' }]); } }
   if (boss.active && (!near && boss.alive)) { if (P.pos.distanceTo(boss.home) > 110 || P.pos.y < CROWN.y - 30) { boss.active = false; boss.g.visible = false; $('#bossbar').classList.add('hide'); audio.mood = null; boss.minions.forEach((m) => { m.alive = false; m.m.visible = false; }); } }
   if (!boss.active) return;
   const B = boss; B.t += dt;

@@ -22,7 +22,7 @@ import { exitShrine, savedOutside } from '../game/shrine-flow.js';
 const MINIS = () => [...SHRINES.filter((s) => s.mini), ...NEW_SHRINES];
 
 // ---------- UI ----------
-Object.assign(fn, { openMenu }); // called from earlier modules
+Object.assign(fn, { openMenu, renderMenu }); // called from earlier modules
 const heartSVG = (f) => `<svg viewBox="0 0 24 24"><defs><clipPath id="hc${f}"><rect x="0" y="${24 - 24 * f}" width="24" height="24"/></clipPath></defs><path d="M12 2 L21 11 L12 22 L3 11Z" fill="rgba(0,0,0,.45)" stroke="#f2c66d" stroke-width="1.5"/><path d="M12 2 L21 11 L12 22 L3 11Z" fill="#ff6b5a" clip-path="url(#hc${f})"/><path d="M12 5 L17 11 L12 9Z" fill="rgba(255,255,255,.5)" clip-path="url(#hc${f})"/></svg>`;
 let lastHud = '';
 function renderHUD() { renderHUD1(); renderHUD2(); }
@@ -52,7 +52,7 @@ function renderHUD2() {
   // compass
   const items = [['北', 0], ['东', Math.PI / 2], ['南', Math.PI], ['西', -Math.PI / 2]].map(([t, a]) => ({ t, a, c: 'dir' }));
   const qt = questTarget();
-  for (const m of markers) { if (m.type === 'fire' || m.type === 'town') continue; const d = Math.hypot(m.x - P.pos.x, m.z - P.pos.z); if (d > 260 || d < 4) continue; items.push({ t: m.type === 'shrine' ? (Q.shrines[m.s.id] ? '◆' : '◇') : '▲', a: Math.atan2(m.x - P.pos.x, -(m.z - P.pos.z)), c: 'mk' }); }
+  for (const m of markers) { if (m.type === 'fire' || m.type === 'town' || m.type === 'npc' || m.type === 'boss') continue; const d = Math.hypot(m.x - P.pos.x, m.z - P.pos.z); if (d > 260 || d < 4) continue; items.push({ t: m.type === 'shrine' ? (Q.shrines[m.s.id] ? '◆' : '◇') : '▲', a: Math.atan2(m.x - P.pos.x, -(m.z - P.pos.z)), c: 'mk' }); }
   if (qt) items.push({ t: '★', a: Math.atan2(qt.x - P.pos.x, -(qt.z - P.pos.z)), c: 'mk q' });
   const heading = Math.atan2(-Math.sin(cam.yaw), Math.cos(cam.yaw)) ; // facing angle measured from north (−z) clockwise
   const hd = heading;
@@ -65,14 +65,14 @@ function questTarget() {
   if (Q.main === 0) return { x: -56, z: 147 };
   if (Q.main === 1) { let best = null, bd = 1e9; for (const s of MAIN_SHRINES) if (!Q.shrines[s.id]) { const d = Math.hypot(s.x - P.pos.x, s.z - P.pos.z); if (d < bd) { bd = d; best = s; } } return best; }
   if (Q.main === 2) return P.pos.y > 200 ? { x: CROWN.x, z: CROWN.z } : { x: 0, z: 18 };
-  return null;
+  return fn.sideTarget?.() || null; // after the main quest: the next step of a stage-3 quest (game/quests.js)
 }
 function questText() {
-  if (S.inShrine?.dark) return `<b>地脉暗层</b>唤醒萤根，驱散黑暗（${Q.roots.filter(Boolean).length}/${S.inShrine.roots}）<br><span style="opacity:.7">（在亮着的萤根旁可以回到地面）</span>`;
+  if (S.inShrine?.dark) return `<b>地脉暗层</b>唤醒萤根，驱散黑暗（${Q.roots.filter(Boolean).length}/${S.inShrine.roots}）<br><span style="opacity:.7">（在亮着的萤根旁可以回到地面）</span>` + (fn.sideText?.() || '');
   if (S.inShrine) return `<b>回响试炼 · ${S.inShrine.name}</b>找到并触碰回响之核<br><span style="opacity:.7">（暂停菜单中可离开试炼）</span>`;
   const n = mainDone();
   const m = ['<b>醒来</b>和钟楼下的墨衡谈谈', `<b>回响试炼</b>点亮四处灯标（${n}/4）`, '<b>登临天轴</b>乘天风之柱登上天轴之冠，击败蚀心', '<b>天轴回响</b>自由探索苍垣'][Q.main];
-  return m + (Q.shroom === 1 ? `<br><br><b>汐的菌菇汤</b>采集林菌（${Math.min(P.inv.mush, 5)}/5）` : '');
+  return m + (Q.shroom === 1 ? `<br><br><b>汐的菌菇汤</b>采集林菌（${Math.min(P.inv.mush, 5)}/5）` : '') + (fn.sideText?.() || '');
 }
 function updateDmg(dt) { for (let i = dmgEls.length - 1; i >= 0; i--) { const e = dmgEls[i]; e.t -= dt; e.p.y += dt * 1.5; const s = e.p.clone().project(camera); e.d.style.left = ((s.x + 1) / 2 * VW()) + 'px'; e.d.style.top = ((1 - s.y) / 2 * VH()) + 'px'; e.d.style.opacity = e.t * 2; if (e.t <= 0 || s.z > 1) { e.d.remove(); dmgEls.splice(i, 1); } } }
 let regionName = '';
@@ -136,7 +136,7 @@ function renderMenu() {
     }));
     B.querySelectorAll('#af .item').forEach((b) => (b.onclick = () => { P.arrowFuse = b.dataset.a || null; audio.sfx('tick'); renderMenu(); }));
   } else if (menuTab === 'map') {
-    B.innerHTML = '<canvas id="mapc" width="720" height="720"></canvas><div style="margin-top:8px;opacity:.7;font-size:14px">◇ 未完成的试炼　◆ 已完成　▲ 风塔 / 遗迹　⚑ 营寨　● 地裂　🔥 篝火　★ 当前目标</div>';
+    B.innerHTML = '<canvas id="mapc" width="720" height="720"></canvas><div style="margin-top:8px;opacity:.7;font-size:14px">◇ 未完成的试炼　◆ 已完成　▲ 风塔 / 遗迹　⚑ 营寨　● 地裂　◎ 人物　✸ 首领　🔥 篝火　★ 当前目标</div>';
     drawMap($('#mapc'));
   } else if (menuTab === 'quest') {
     const n = mainDone();
@@ -150,7 +150,8 @@ function renderMenu() {
     <div><b>云阙列岛</b><br>西南海岸的云阙风塔能把你送上更高的岛链，岛间有星籽之环。</div>
     <div><b>星籽</b><br>藏在石堆顶上、苔石里、云间和暗处（${Object.keys(Q.seedGot).length} / ${SEEDS.length}）。每 5 颗提升精力，每 10 颗增加一颗心。</div>
     <div><b>营寨</b><br>攻下营寨就能打开营中的宝箱（${FORTS.filter((f) => Q.camps[f.id]).length} / ${FORTS.length}）。</div>
-    <div><b>地脉暗层</b><br>从地裂跃入地下，唤醒萤根驱散黑暗（${Q.roots.filter(Boolean).length} / ${ROOTS.length}）。</div></div>`;
+    <div><b>地脉暗层</b><br>从地裂跃入地下，唤醒萤根驱散黑暗（${Q.roots.filter(Boolean).length} / ${ROOTS.length}）。</div>${fn.sideLog?.() || ''}</div>`;
+    fn.sideBind?.(B);
   } else {
     B.innerHTML = `<h2>暂停</h2><div class="row"><button class="btn" id="mres">继续游戏</button><button class="btn" id="msave">保存游戏</button>${S.inShrine ? `<button class="btn" id="mexit">${S.inShrine.dark ? '回到地面' : '离开试炼'}</button>` : ''}<button class="btn" id="mstuck">回到上一个安全点</button>${isTouch ? '<button class="btn" id="mrot">切换横屏</button>' : ''}<button class="btn" id="mquit">保存并回到标题</button></div>
     <div class="row">视角灵敏度 <input type="range" id="sens" min="0.0008" max="0.006" step="0.0002" value="${cam.sens}"></div>
@@ -180,7 +181,7 @@ function drawMap(cv) {
   x.font = '600 16px "Noto Sans SC",sans-serif'; x.textAlign = 'center';
   for (const m of markers) {
     const [px, py] = tp(m.x, m.z);
-    const sym = m.type === 'shrine' ? (Q.shrines[m.s.id] ? '◆' : '◇') : m.type === 'fire' ? '🔥' : m.type === 'town' ? '⌂' : m.type === 'camp' ? (Q.camps[m.id] ? '⚐' : '⚑') : m.type === 'chasm' ? '●' : '▲';
+    const sym = m.type === 'shrine' ? (Q.shrines[m.s.id] ? '◆' : '◇') : m.type === 'fire' ? '🔥' : m.type === 'town' ? '⌂' : m.type === 'camp' ? (Q.camps[m.id] ? '⚐' : '⚑') : m.type === 'chasm' ? '●' : m.type === 'npc' ? '◎' : m.type === 'boss' ? (Q.bossDown?.[m.id] ? '✧' : '✸') : '▲';
     x.fillStyle = m.type === 'shrine' ? (Q.shrines[m.s.id] ? '#ffd36b' : '#7fe0ff') : '#fff'; x.strokeStyle = 'rgba(0,0,0,.7)'; x.lineWidth = 3;
     x.strokeText(sym, px, py + 6); x.fillText(sym, px, py + 6);
     if (m.type !== 'fire') { x.font = '13px "Noto Sans SC",sans-serif'; x.strokeText(m.label, px, py + 24); x.fillText(m.label, px, py + 24); x.font = '600 16px "Noto Sans SC",sans-serif'; }

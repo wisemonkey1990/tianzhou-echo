@@ -47,7 +47,7 @@ if (canTouch) {
   // Above the attack key, the right edge strip (about 60px) is left free: Android puts its own floating buttons there
   // (the rotate suggestion when auto-rotate is off, vendor quick balls), and they covered the 弓 key.
   const TOP = (r) => `right:calc(${r}px + env(safe-area-inset-right));top:calc(10px + env(safe-area-inset-top))`;
-  const defs = [['attack', '攻', R(20, 22), '', 'xl act'], ['jump', '跳', R(112, 18), '', 'm act'], ['abil', '能', R(124, 92), '', 'xs act'], ['aim', '弓', R(68, 112), 'toggle', 'xs act'], ['use', '交', R(182, 82), '', 'm ctx'],
+  const defs = [['attack', '攻', R(20, 22), '', 'xl act'], ['jump', '跳', R(112, 18), '', 'm act'], ['abil', '能', R(124, 92), '', 'xs act'], ['aim', '弓', R(68, 112), 'toggle', 'xs act'], ['use', '交', R(182, 82), '', 'm ctx'], ['comp', '灵', R(190, 150), '', 'xs act'],
     ['more', '☰', TOP(10), '', 'top'], ['menu', '包', TOP(56), '', 'top fan shut'], ['map', '图', TOP(100), '', 'top fan shut'], ['hint', '萤', TOP(144), '', 'top fan shut'], ['rot', '横', TOP(188), '', 'top fan shut'], ['pause', '停', TOP(232), '', 'top fan shut']];
   S.touchBtns = {}; let fanOpen = false;
   for (const [k, label, pos, mode, size] of defs) {
@@ -57,7 +57,7 @@ if (canTouch) {
       if (dlg.open) { if (k !== 'menu' && k !== 'map' && k !== 'pause') { const cb = $('#dialog .ch .btn.sel'); if (dlg.cur?.c && dlg.typing >= dlg.full.length && cb) cb.click(); else dlgAdvance(); } return; }
       if (k === 'jump') { T.jump = true; T.jumpHeld = true; }
       else if (k === 'attack') T.attack = true; else if (k === 'roll') T.roll = true; else if (k === 'use') T.use = true;
-      else if (k === 'sprint') T.sprint = true; else if (k === 'abil') T.abil = true;
+      else if (k === 'sprint') T.sprint = true; else if (k === 'abil') T.abil = true; else if (k === 'comp') T.comp = true;
       else if (k === 'aim') { T.aim = !T.aim; }
       else if (k === 'more') { fanOpen = !fanOpen; for (const f of tc.querySelectorAll('.fan')) f.classList.toggle('shut', !fanOpen); b.textContent = fanOpen ? '✕' : '☰'; }
       else if (k === 'menu') openMenu('inv'); else if (k === 'map') openMenu('map'); else if (k === 'pause') openMenu('sys'); else if (k === 'hint') owlHint(); else if (k === 'rot') toggleLandscape();
@@ -66,7 +66,7 @@ if (canTouch) {
     const up = () => { if (k !== 'aim') b.classList.remove('on'); if (k === 'jump') T.jumpHeld = false; if (k === 'sprint') T.sprint = false; if (k === 'abil') T.abil = false; };
     b.addEventListener('pointerup', up); b.addEventListener('pointercancel', up); b.addEventListener('pointerleave', up);
   }
-  S.touchBtns.use.classList.add('hide');
+  S.touchBtns.use.classList.add('hide'); S.touchBtns.comp.classList.add('hide'); // shown while a companion follows (game/quests.js)
   let joyId = null, joyO = null, lookId = null, lookP = null, joyRun = false, lastTap = 0, tapP = null, tapT = 0;
   tc.addEventListener('pointerdown', (e) => {
     audio.init();
@@ -92,9 +92,9 @@ if (canTouch) {
   const o = { ...act };
   act.jump = () => o.jump() || T.jump; act.jumpHeld = () => o.jumpHeld() || T.jumpHeld; act.sprint = () => o.sprint() || T.sprint || joyRun;
   act.attack = () => (o.attack() || T.attack) && !T.aim; act.shoot = () => o.shoot() || (T.attack && T.aim);
-  act.interact = () => o.interact() || T.use; act.aim = () => o.aim() || T.aim; act.roll = () => o.roll() || T.roll; act.abilHeld = () => o.abilHeld() || T.abil;
+  act.interact = () => o.interact() || T.use; act.aim = () => o.aim() || T.aim; act.roll = () => o.roll() || T.roll; act.comp = () => o.comp() || T.comp; act.abilHeld = () => o.abilHeld() || T.abil;
   const ow = wishDir;
 }
-function clearTouchTaps() { T.jump = T.attack = T.roll = T.use = false; }
+function clearTouchTaps() { T.jump = T.attack = T.roll = T.use = T.comp = false; }
 
 export { clearTouchTaps };

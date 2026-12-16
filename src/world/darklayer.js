@@ -19,13 +19,14 @@ import { addItem } from '../game/items.js';
 import { spawnEnemy } from '../combat/enemies.js';
 import { enterShrine, exitShrine } from '../game/shrine-flow.js';
 import { CHASMS, DARK_CELL, DARK_FOES, DARK_OX, DARK_R, ROOTS, SEEDS, darkSight } from '../sim/atlas.js';
+import { BOSSES } from '../sim/story.js';
 
 Object.assign(fn, { enterDark });
 const int = new THREE.Group(); int.visible = false; // joins the scene the first time the hero goes down (the world at load stays as it was)
 const DARK = { id: 'dark', dark: true, name: '地脉暗层', roots: ROOTS.length, ability: -3, int, start: new THREE.Vector3(DARK_OX, 1, 0), x: 0, y: 0, z: 0 };
 DARK.onEnter = () => { updateZones(0, true); spawnFoes(); };
 DARK.onExit = () => { dropLayer('dark'); updateZones(0, true); };
-const keep = (x, z) => [...ROOTS, ...CHASMS].every((p) => Math.hypot(p.x - x, p.z - z) > 14);
+const keep = (x, z) => [...ROOTS, ...CHASMS].every((p) => Math.hypot(p.x - x, p.z - z) > 14) && Math.hypot(BOSSES.abyss.x - x, BOSSES.abyss.z - z) > 34; // 渊瞳's hall stays open
 
 // ---------- floor cells ----------
 const FLOOR = toon(0x2a2230), PILLAR = toon(0x3a3040), PILLAR2 = toon(0x2f2a3a);
@@ -98,7 +99,7 @@ function updateDark() {
   if (S.inShrine !== DARK) return;
   const lx = P.pos.x - DARK_OX, d = Math.hypot(lx, P.pos.z);
   if (d > DARK_R - 2) { const k = (DARK_R - 2) / d; P.pos.x = DARK_OX + lx * k; P.pos.z *= k; }
-  const far = darkSight(lx, P.pos.z, Q.roots);
+  const far = Math.max(darkSight(lx, P.pos.z, Q.roots), S.darkMin || 0); // a lit boss fight (game/quests.js)
   scene.fog.far = lerp(scene.fog.far, far, 0.05); scene.fog.near = scene.fog.far * 0.08;
 }
 

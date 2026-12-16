@@ -17,6 +17,8 @@ export const WEAPONS = {
   dawn: { name: '曦光长剑', dmg: 20, spd: 1, dur: 45, desc: '先民的长剑，剑身映着晨光。', look: { shape: 'blade', blade: 0xfff1c8, fuller: 0xffc860, len: 0.92, wid: 0.055 } },
   frost: { name: '霜脊大剑', dmg: 24, spd: 0.75, dur: 35, el: 'ice', desc: '第三击冻住前方的敌人，再打一下冰就碎。', look: { shape: 'blade', blade: 0xcfe9ff, fuller: 0x8fd0ff, len: 0.95, wid: 0.075 } },
   stone: { name: '岩甲重锤', dmg: 28, spd: 0.65, dur: 40, desc: '岩甲兽背上的石块绑成的锤子。', look: { shape: 'hammer', blade: 0x8a8478, len: 0.8, wid: 0.06 } },
+  crag: { name: '岩冠重剑', dmg: 32, spd: 0.7, dur: 55, desc: '岩冠巨像额上的晶冠磨成的重剑，铁弦的谢礼。', look: { shape: 'blade', blade: 0xb8b0a0, fuller: 0x9fe0ff, len: 1.0, wid: 0.08 } },
+  rootlight: { name: '萤根短刃', dmg: 22, spd: 1.25, dur: 45, el: 'shock', desc: '砚秋用萤根的芯削成的短刃，在暗处微微发光。', look: { shape: 'blade', blade: 0xe8ffd0, fuller: 0x9ae86a, len: 0.66, wid: 0.045 } },
   aster: { name: '星辉剑', dmg: 30, spd: 1, dur: 60, desc: '浮岛深处沉睡的剑，星砂在刃上流动。', look: { shape: 'blade', blade: 0xbfefff, fuller: 0x8fe8ff, len: 0.9, wid: 0.06 } },
 };
 

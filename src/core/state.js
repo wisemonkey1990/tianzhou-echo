@@ -11,14 +11,14 @@ const P = {
 const RAD = 0.42, HEIGHT = 1.75;
 const camFwd = new THREE.Vector3();
 const dlg = { open: false, q: [], cb: null, typing: 0, full: '' };
-const Q = { main: 0, shrines: [false, false, false, false], shroom: 0, opened: [], intro: 0, bossIntro: 0, seeds: 0, visited: {}, seedGot: {}, roots: [false, false, false, false, false, false, false, false], camps: {} };
+const Q = { main: 0, shrines: [false, false, false, false], shroom: 0, opened: [], intro: 0, bossIntro: 0, seeds: 0, visited: {}, seedGot: {}, roots: [false, false, false, false, false, false, false, false], camps: {}, arc: 0, side: { bounty: 0, bell: 0 }, bellGot: {}, comp: { li: false, ling: false }, compOn: '', bossDown: {} };
 const dayNight = { t: 0.32, len: 600, night: 0 };
 // Touch controls are the starting mode only when the primary pointer is coarse (phones, tablets).
 // A touchscreen laptop starts with mouse controls and switches whenever the other input is used (game/touch.js).
 let isTouch = matchMedia('(pointer: coarse)').matches;
 const canTouch = isTouch || 'ontouchstart' in window || navigator.maxTouchPoints > 0;
 function setTouchMode(on) { isTouch = on; }
-const T = { lx: 0, ly: 0, jump: false, jumpHeld: false, attack: false, roll: false, use: false, sprint: false, abil: false, aim: false, cycle: false };
+const T = { lx: 0, ly: 0, jump: false, jumpHeld: false, attack: false, roll: false, use: false, sprint: false, abil: false, aim: false, cycle: false, comp: false };
 const perf = { t: 0, n: 0, lowSince: 0, userSet: false };
 
 export { P, RAD, HEIGHT, dayNight, camFwd, Q, T, dlg, isTouch, canTouch, setTouchMode, perf };

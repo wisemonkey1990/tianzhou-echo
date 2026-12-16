@@ -231,6 +231,96 @@ try {
   for (const [k, name] of [['lazy', 'nothing new is built at the start'], ['door', 'a new trial builds its doorway nearby'], ['duelFoes', 'a duel trial sends out its foes'], ['duelOrb', 'beating them shows the core'], ['dropped', 'the doorway goes again far away'], ['burn', 'a burn trial: barricades and peppers'], ['chasm', 'a chasm builds nearby'], ['inDark', 'jumping in reaches the dark layer'], ['onFloor', 'the dark floor holds the hero'], ['fogNear', 'the dark is dark'], ['root', 'a root wakes'], ['fogLifts', 'a lit root lifts the dark'], ['back', 'a lit root leads back up and the dark floor goes'], ['seedStack', '星籽 on a stone stack'], ['rockHolds', 'a seed rock takes two swings'], ['seedRock', '星籽 inside a rock'], ['fort', 'a camp builds with its squad and tower archer'], ['called', 'one foe waking calls the squad'], ['cleared', 'clearing the camp unlocks its chest']]) check(name, k === 'duelFoes' ? st2[k] === 3 : !!st2[k], JSON.stringify(st2));
   check('the dark layer has its foes', st2.darkFoes === 11, JSON.stringify(st2));
 
+  // stage 3: 砚秋's arc with 渊瞳 and the companion 砾, 铁弦's bounty with 岩冠巨像, 鸣姨's bell shards and 翎
+  const st3 = await page.evaluate(async () => {
+    const g = window.__game, P = g.P, Q = g.Q, W = g.world2, T3 = g.story3, out = {}, wait = (ms) => new Promise((r) => setTimeout(r, ms));
+    const go = (x, z) => { P.pos.set(x, g.terrainH(x, z) + 0.2, z); P.vel.set(0, 0, 0); P.hp = P.maxHp; W.updateFrontier(1, 0); };
+    const built = (id) => !!W.zones.find((z) => z.id === id)?.built;
+    const clearDlg = () => { g.dlg.q = []; g.dlg.open = false; document.querySelector('#dialog').classList.add('hide'); };
+    // talk to someone and go through the whole conversation, taking the first answer
+    const talk = (name) => {
+      const it = g.interactables.find((i) => i.label === '与' + name + '交谈'); if (!it) return false; it.act();
+      for (let n = 0; n < 40 && g.dlg.open; n++) { const b = document.querySelector('#dialog .ch .btn'); if (g.dlg.cur?.c && b) b.click(); else { g.dlg.typing = g.dlg.full.length; T3.dlgAdvance(); } }
+      return !g.dlg.open;
+    };
+    const bar = () => document.querySelector('#bossbar'), barOn = (nm) => !bar().classList.contains('hide') && bar().firstChild.nodeValue.includes(nm);
+    const N = Object.fromEntries(Object.entries(T3.people).map(([k, n]) => [k, n]));
+    out.lazy = !!N.yan && !built('npc-yan') && !built('npc-tie') && !built('npc-ming') && !T3.comp.g;
+    // 砚秋: take the arc, come back with three roots lit, 砾 joins
+    go(N.yan.pos.x, N.yan.pos.z + 3);
+    out.yanBuilt = built('npc-yan') && g.interactables.some((i) => i.label === '与砚秋交谈');
+    out.arc1 = talk('砚秋') && Q.arc === 1;
+    for (let i = 0; i < 3; i++) Q.roots[i] = true;
+    out.arc2 = talk('砚秋') && Q.arc === 2 && Q.comp.li && Q.compOn === 'li';
+    T3.updateQuests(0.016); out.li = !!T3.comp.g?.visible;
+    // 砾 throws stones at a foe nearby
+    const foe = g.enemies.find((e) => e.type === 'mist' && !e.shrine && !e.squad);
+    foe.alive = true; foe.m.visible = true; foe.hp = foe.maxHp; foe.pos.set(P.pos.x + 6, P.pos.y, P.pos.z); foe.state = 'idle';
+    T3.comp.atk = 0; for (let i = 0; i < 30; i++) { foe.pos.set(P.pos.x + 6, P.pos.y, P.pos.z); P.hp = P.maxHp; T3.updateQuests(0.05); }
+    out.liHits = foe.hp < foe.maxHp;
+    T3.comp.cd = 0; out.liSkill = g.fn.compSkill() && T3.comp.dash > 0 && T3.comp.cd > 0;
+    // 渊瞳 in the dark layer: wakes in its hall, an arrow in the open eye drops it, blows then land in full
+    const c = W.CHASMS[0]; go(c.x + 3, c.z + 3); g.fn.enterDark(c); await wait(1500); clearDlg();
+    const OX = W.DARK.start.x - c.x, AB = T3.BOSSES.abyss;
+    P.pos.set(OX + AB.x, 0.3, AB.z + 12); P.vel.set(0, 0, 0); P.hp = P.maxHp; W.updateFrontier(1, 0); T3.updateQuests(0.016); clearDlg();
+    const ab = T3.bossOf.abyss;
+    out.abyss = !!ab?.alive && barOn('渊瞳') && built('abyss-hall');
+    if (ab) {
+      ab.t = 5.5; g.scene.updateMatrixWorld();
+      const hp0 = ab.hp; W.damageEnemy(ab, 10, P.pos, 6, 'arrow'); out.abyssArmour = hp0 - ab.hp < 5;
+      const eye = ab.m.userData.eye.getWorldPosition(ab.pos.clone());
+      out.eyeStun = ab.onArrow(ab, eye, 14) === true && ab.stun > 0;
+      const hp1 = ab.hp; W.damageEnemy(ab, 10, P.pos); out.stunHit = hp1 - ab.hp > 12;
+      W.killEnemy(ab); out.abyssDown = Q.arc === 3 && Q.bossDown.abyss === true && bar().classList.contains('hide');
+      T3.updateQuests(0.016); out.abyssStays = !ab.alive;
+    }
+    g.exitShrine(); await wait(1500);
+    // back to 砚秋: the arc ends with a blade and a heart
+    const hp = P.maxHp; go(N.yan.pos.x, N.yan.pos.z + 3);
+    out.arcDone = talk('砚秋') && Q.arc === 4 && P.weapons.includes('rootlight') && P.maxHp === hp + 4;
+    await wait(1600); for (let i = 0; i < 6 && !document.querySelector('#story').classList.contains('hide'); i++) document.querySelector('#story').click();
+    // 铁弦: two camps, then 岩冠巨像 in its valley; armour holds until an arrow hits the crown
+    go(N.tie.pos.x, N.tie.pos.z + 3);
+    out.bounty1 = talk('铁弦') && Q.side.bounty === 1;
+    Q.camps.f0 = true; Q.camps.f1 = true;
+    out.bounty2 = talk('铁弦') && Q.side.bounty === 2;
+    const CO = T3.BOSSES.colossus; go(CO.x, CO.z + 14); T3.updateQuests(0.016);
+    const co = T3.bossOf.colossus;
+    out.colossus = !!co?.alive && barOn('岩冠巨像') && built('colossus-ring');
+    if (co) {
+      const h0 = co.hp; W.damageEnemy(co, 10, P.pos); out.armour = h0 - co.hp < 5;
+      g.scene.updateMatrixWorld(); const crown = co.m.userData.crown.getWorldPosition(co.pos.clone());
+      out.kneel = co.onArrow(co, crown, 14) === true && co.kneel > 0;
+      const h1 = co.hp; W.damageEnemy(co, 10, P.pos); out.kneelHit = h1 - co.hp > 12;
+      W.killEnemy(co); out.colossusDown = Q.side.bounty === 3 && Q.bossDown.colossus === true;
+    }
+    go(N.tie.pos.x, N.tie.pos.z + 3);
+    out.bountyDone = talk('铁弦') && Q.side.bounty === 4 && P.weapons.includes('crag');
+    // 鸣姨: three bell shards on the sky islands, then 翎 joins
+    go(N.ming.pos.x, N.ming.pos.z + 3);
+    out.bell1 = talk('鸣姨') && Q.side.bell === 1;
+    for (const id of ['b0', 'b1', 'b2']) {
+      const z = W.zones.find((x) => x.id === 'bell-' + id); go(z.x, z.z);
+      const s = T3.shards.find((x) => x.b.id === id); if (s) { P.pos.set(s.x, s.y - 0.9, s.z); T3.updateQuests(0.016); }
+    }
+    out.shards = ['b0', 'b1', 'b2'].every((id) => Q.bellGot[id]);
+    go(N.ming.pos.x, N.ming.pos.z + 3);
+    out.ling = talk('鸣姨') && Q.side.bell === 3 && Q.comp.ling && Q.compOn === 'ling';
+    T3.updateQuests(0.016); T3.comp.cd = 0; const nu = g.updraftsL.length;
+    out.gust = g.fn.compSkill() && g.updraftsL.length === nu + 1;
+    // the quest tab lists the side quests and swaps companions
+    g.openMenu('quest'); const txt = document.querySelector('#mbody').textContent;
+    out.log = ['地脉之章', '营寨悬赏', '云阙钟片'].every((t) => txt.includes(t));
+    document.querySelector('#mbody [data-comp="li"]')?.click(); out.swap = Q.compOn === 'li';
+    document.querySelector('#menu [data-close]')?.click(); document.querySelector('#menu').classList.add('hide');
+    for (let i = 0; i < 200; i++) T3.updateQuests(0.05); out.gustGone = g.updraftsL.length === nu;
+    // it all survives a save and load
+    g.save.saveGame(); g.save.loadGame();
+    out.saved = Q.arc === 4 && Q.side.bounty === 4 && Q.side.bell === 3 && Q.compOn === 'li' && Q.bossDown.abyss === true;
+    return out;
+  });
+  for (const [k, name] of [['lazy', 'the new people are not built at the start'], ['yanBuilt', '砚秋 is built nearby'], ['arc1', 'the arc starts'], ['arc2', 'three roots move the arc and 砾 joins'], ['li', '砾 follows the hero'], ['liHits', '砾 throws stones at a foe'], ['liSkill', '砾 charges on G'], ['abyss', '渊瞳 wakes in its hall with its bar'], ['abyssArmour', '渊瞳 shrugs off body hits'], ['eyeStun', 'an arrow in the open eye drops it'], ['stunHit', 'blows land in full while it is down'], ['abyssDown', 'beating it moves the arc'], ['abyssStays', 'it stays down'], ['arcDone', 'the arc ends with its rewards'], ['bounty1', 'the bounty starts'], ['bounty2', 'two camps wake 岩冠巨像'], ['colossus', '岩冠巨像 wakes in its valley'], ['armour', 'its armour holds'], ['kneel', 'an arrow in the crown makes it kneel'], ['kneelHit', 'blows land in full while it kneels'], ['colossusDown', 'beating it moves the bounty'], ['bountyDone', 'the bounty pays out'], ['bell1', 'the bell quest starts'], ['shards', 'three bell shards picked up on the islands'], ['ling', '翎 joins'], ['gust', '翎 raises a wind column on G'], ['log', 'the quest tab lists the side quests'], ['swap', 'companions swap from the quest tab'], ['gustGone', 'the wind column goes again'], ['saved', 'stage 3 progress survives save and load']]) check('stage 3: ' + name, !!st3[k], JSON.stringify(st3));
+
   // save format v2: an old v1 save loads, is rewritten as v2, and the v1 copy stays as a backup
   const sv = await page.evaluate(() => {
     const g = window.__game, P = g.P;
