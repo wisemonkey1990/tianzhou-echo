@@ -19,7 +19,7 @@ npm install
 npm run dev          # http://localhost:8123/index.html, hot reload
 npm run build        # production build in dist/ (static files, relative paths)
 npm run preview      # serve dist/ on http://localhost:8124
-npm test             # unit tests + lint + desktop smoke test + touch test (uses an installed Chrome or Edge)
+npm test             # unit tests + lint + smoke test + touch test + story playthrough (uses an installed Chrome or Edge)
 npm test -- --dist   # same, against the production build
 ```
 
@@ -32,6 +32,10 @@ touch switching). `npm test` boots the game, plays through the key flows (new ga
 compares a fingerprint of the generated world with `tests/fingerprint.json`. The world is built
 from a seeded random sequence, so a changed fingerprint means world generation changed. If that
 was intended, run `npm test -- --update` and commit the new fingerprint.
+`tests/story.mjs` plays the main story from a new game to the ending: it talks to 墨衡, clears the
+four trials (reloading the page halfway and continuing from the save), rides the 天风之柱 updraft
+and glides onto 天轴之冠, defeats 蚀心, and checks that the ending plays and the finished save loads.
+Run it alone with `node tests/story.mjs [--dist]`.
 On pull requests, CI also builds the base branch and compares GL calls per frame, draw calls, shader
 programs and gzipped JS size (`tests/perf-compare.mjs`); a clear increase fails the check.
 `node tests/screenshot.mjs [out.png]` saves a screenshot of the hero running through the village.
@@ -57,7 +61,7 @@ src/ui/               HUD rendering, menus, map
 src/render/           procedural models, glTF loading, skinned characters, village kit, post effects
 vendor/               three.js r170 + addons, Rapier (bundled copies)
 public/assets/        glTF models (JSON with embedded buffers)
-tests/                unit, lint, smoke and touch tests; perf (+ CI comparison), profile and
+tests/                unit, lint, smoke, touch and story tests; perf (+ CI comparison), profile and
                       screenshot helpers
 ```
 
