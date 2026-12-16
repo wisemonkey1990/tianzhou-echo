@@ -8,18 +8,53 @@ An original open-world adventure game that runs in the browser, built with Three
 - A day and night cycle, water reflections, post effects, and cel-shaded rendering.
 - Touch controls for phones, including landscape mode.
 
-## Running locally
-The game uses ES modules, so serve it from a local web server rather than opening the file directly:
+## Development
+Requires Node.js 20+.
 
 ```bash
-npx http-server -p 8123 -c-1 .
-# open http://localhost:8123/index.html
+npm install
+npm run dev          # http://localhost:8123/index.html, hot reload
+npm run build        # production build in dist/ (static files, relative paths)
+npm run preview      # serve dist/ on http://localhost:8124
+npm test             # headless smoke test (uses an installed Chrome or Edge)
+npm test -- --dist   # same, against the production build
 ```
 
+`npm test` boots the game, plays through the key flows (new game, shrine, menus, cooking) and
+compares a fingerprint of the generated world with `tests/fingerprint.json`. The world is built
+from a seeded random sequence, so a changed fingerprint means world generation changed. If that
+was intended, run `npm test -- --update` and commit the new fingerprint.
+`node tests/screenshot.mjs [out.png]` saves a screenshot of the hero running through the village.
+
+## Project layout
+```
+index.html            page, HUD and menus (markup + CSS)
+src/main.js           entry: imports every module in world-building order, runs the main loop
+src/core/             util (seeded random, noise, S shared state, fn late-bound calls),
+                      renderer, state (player/quest/day state), hud, particles, audio
+src/world/            terrain, sky, water, grass, colliders, vegetation, structures, village,
+                      breakables, points of interest, updrafts, sky islands, shrines, props, physics
+src/player/           player, input, camera, locomotion, animation
+src/combat/           enemies, arrows, abilities (织光手甲), boss 蚀心
+src/game/             NPCs, items & cooking, shrine flow, day/night, save, title/story flow,
+                      quality, touch controls
+src/ui/               HUD rendering, menus, map
+src/render/           procedural models, glTF loading, skinned characters, village kit, post effects
+vendor/               three.js r170 + addons, Rapier (bundled copies)
+public/assets/        glTF models (JSON with embedded buffers)
+tests/                smoke test, screenshot helper
+```
+
+Modules are evaluated in the order `src/main.js` imports them, which is the order the world is
+built in. A module may import only from modules earlier in that list. When an earlier module has
+to call into a later one, the later module registers the function on `fn` (see `src/core/util.js`)
+and the caller uses `fn.name(...)`. Values that several modules write live on `S`.
+
+3D assets ship as glTF JSON with embedded buffers (`public/assets/*.json`) so that hosts which won't
+serve `.glb` files can still load them.
+
 ## Credits
-See [CREDITS.txt](public/CREDITS.txt):
+See [public/CREDITS.txt](public/CREDITS.txt):
 - Character rig, animations and village kit: Quaternius (CC0).
 - Rendering: three.js (MIT).
 - Physics: Rapier (Apache-2.0).
-
-3D assets ship as glTF JSON with embedded buffers (`assets/*.json`) so that hosts which won't serve `.glb` files can still load them.
