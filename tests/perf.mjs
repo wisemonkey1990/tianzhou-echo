@@ -46,6 +46,18 @@ const r = await page.evaluate(async () => {
   let meshes = 0, outlines = 0, materials = new Set(); scene.traverse((o) => { if (o.isMesh) { meshes++; if (o.userData.isOutline) outlines++; materials.add(o.material); } });
   out.meshes = meshes; out.outlineMeshes = outlines; out.materials = materials.size;
   { const gl = R.getContext(), e = gl.getExtension('WEBGL_debug_renderer_info'); out.gpu = e ? gl.getParameter(e.UNMASKED_RENDERER_WEBGL) : '?'; }
+  // WebGL calls in one frame: deterministic, and CPU-side driver cost scales with it
+  { const gl = R.getContext(), cnt = {}, saved = {};
+    for (const k in gl) if (typeof gl[k] === 'function' && k !== 'getError') { saved[k] = gl[k]; gl[k] = function (...a) { cnt[k] = (cnt[k] || 0) + 1; return saved[k].apply(gl, a); }; }
+    await new Promise((r) => requestAnimationFrame(() => { for (const k in cnt) delete cnt[k]; requestAnimationFrame(() => requestAnimationFrame(r)); }));
+    // two frames counted (reflection renders every other frame)
+    for (const k in saved) gl[k] = saved[k];
+    const tot = Object.values(cnt).reduce((a, b) => a + b, 0);
+    out.glCallsPerFrame = Math.round(tot / 2); out.glTop = Object.entries(cnt).sort((a, b) => b[1] - a[1]).slice(0, 12).map(([k, v]) => k + ':' + Math.round(v / 2)).join(' '); }
+  // CPU time of the game's frame callback (JS + GL command submission), median and p90 over ~4s
+  { const raf = window.requestAnimationFrame, ms = []; window.requestAnimationFrame = (cb) => raf((t) => { const a = performance.now(); cb(t); ms.push(performance.now() - a); });
+    await wait(4000); window.requestAnimationFrame = raf; ms.sort((a, b) => a - b);
+    out.frameCpuMs = { median: +ms[ms.length >> 1].toFixed(2), p90: +ms[Math.floor(ms.length * 0.9)].toFixed(2), n: ms.length }; }
   // real frame rate of the game loop (vsync off)
   { const f0 = R.info.render.frame, t0 = performance.now(); let n = 0, on = true; const tick = () => { n++; if (on) requestAnimationFrame(tick); }; requestAnimationFrame(tick); await wait(5000); on = false; out.fps = +(n / ((performance.now() - t0) / 1000)).toFixed(1); }
   // CPU cost of one frame's update (sim) and render
