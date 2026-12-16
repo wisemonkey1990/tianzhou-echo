@@ -41,7 +41,12 @@ try {
       objects++; if (o.isLight) lights++;
       if (o.isMesh || o.isLine || o.isPoints) { meshes++; const p = o.geometry?.attributes?.position; if (p) verts += p.count * (o.isInstancedMesh ? o.count : 1); }
     });
-    return { objects, meshes, verts, lights, interactables: g.interactables.length, enemies: g.enemies.length, shrines: g.SHRINES.length, campfires: g.campfires.length, breakables: g.breakables.length, houses: g.houses.length, h0: +g.terrainH(0, 0).toFixed(4), h1: +g.terrainH(-123.4, 287.9).toFixed(4) };
+    // position hash: catches any change in the seeded random sequence used for world generation
+    const m = new g.pm.root.position.constructor(), q = { x: 0, y: 0, z: 0, w: 0 }; let ph = 0;
+    g.pm.root.parent.traverse((o) => { if (o.isInstancedMesh && o.instanceMatrix) { const a = o.instanceMatrix.array; for (let i = 0; i < o.count; i++) ph += a[i * 16 + 12] * 1.3 + a[i * 16 + 14] * 0.7; } });
+    for (const e of g.enemies) ph += e.home.x * 1.1 + e.home.z * 0.9;
+    for (const b of g.breakables) { const p = b.pos || b.p || b.m?.position || b.mesh?.position; if (p) ph += p.x * 0.5 + p.z * 0.3; }
+    return { posHash: +ph.toFixed(2), objects, meshes, verts, lights, interactables: g.interactables.length, enemies: g.enemies.length, shrines: g.SHRINES.length, campfires: g.campfires.length, breakables: g.breakables.length, houses: g.houses.length, h0: +g.terrainH(0, 0).toFixed(4), h1: +g.terrainH(-123.4, 287.9).toFixed(4) };
   });
   if (update || !existsSync(FP)) { writeFileSync(FP, JSON.stringify(fp, null, 2) + '\n'); console.log('  fingerprint saved', fp); }
   else {

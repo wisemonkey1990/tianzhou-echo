@@ -19,6 +19,11 @@ function fbm(x, z, o) { let s = 0, a = 0.5, f = 1, n = 0; for (let i = 0; i < o;
 function ridged(x, z, o) { let s = 0, a = 0.5, f = 1, n = 0; for (let i = 0; i < o; i++) { const v = 1 - Math.abs(vnoise(x * f + i * 5.7, z * f + i * 3.3)); s += v * v * a; n += a; a *= 0.5; f *= 2.1; } return s / n; }
 const angDiff = (a, b) => { let d = (b - a) % (Math.PI * 2); if (d > Math.PI) d -= Math.PI * 2; if (d < -Math.PI) d += Math.PI * 2; return d; };
 
+// shared mutable state written by more than one module
+const S = {};
+// late-bound functions: later modules register here so earlier ones can call them without import cycles
+const fn = {};
+
 // ---------- renderer / scene ----------
 const canvas = $('#c');
 let forcedRot = false;
@@ -33,8 +38,8 @@ renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 const scene = new THREE.Scene();
 scene.fog = new THREE.Fog(0xbfd8e8, 120, 900);
 const camera = new THREE.PerspectiveCamera(60, VW() / VH(), 0.1, 2200);
-let post = null;
-function onResize() { renderer.setSize(VW(), VH()); camera.aspect = VW() / VH(); camera.updateProjectionMatrix(); post && post.setSize(VW(), VH(), renderer.getPixelRatio()); }
+S.post = null;
+function onResize() { renderer.setSize(VW(), VH()); camera.aspect = VW() / VH(); camera.updateProjectionMatrix(); S.post && S.post.setSize(VW(), VH(), renderer.getPixelRatio()); }
 addEventListener('resize', () => { if (forcedRot && innerWidth > innerHeight) setForcedRot(false); onResize(); });
 function setForcedRot(on) { forcedRot = on; document.documentElement.classList.toggle('rot', on); onResize(); }
 async function goLandscape() {
@@ -70,6 +75,32 @@ sun.shadow.mapSize.set(2048, 2048);
 Object.assign(sun.shadow.camera, { left: -50, right: 50, top: 50, bottom: -50, near: 1, far: 450 });
 sun.shadow.bias = -0.0008; sun.shadow.normalBias = 0.5;
 scene.add(sun, sun.target);
+
+// ---------- shared state ----------
+const P = {
+  pos: new THREE.Vector3(-60, 0, 128), vel: new THREE.Vector3(), yaw: Math.PI, state: 'ground', hp: 12, maxHp: 12, st: 100, maxSt: 100, ex: false, en: 100,
+  inv: { apple: 3, mush: 0, gold: 0, pepper: 0, lotus: 0, cryst: 0, horn: 0 }, foods: [], arrows: 10, weapons: ['travel'], weapon: 'travel',
+  abil: [false, false, false], sel: 0, inv0: 0, atkT: 0, combo: 0, comboT: 0, aim: false, bowCd: 0, climbT: 0, climb: null, zip: null, roll: 0, rollDir: new THREE.Vector3(),
+  lastSafe: new THREE.Vector3(-60, 0, 128), safeT: 0, atkBuff: 0, hurtT: 0, stDelay: 0, fallStart: 0, airT: 0, anim: 0,
+};
+const RAD = 0.42, HEIGHT = 1.75;
+const camFwd = new THREE.Vector3();
+const dlg = { open: false, q: [], cb: null, typing: 0, full: '' };
+const Q = { main: 0, shrines: [false, false, false, false], shroom: 0, opened: [], intro: 0, bossIntro: 0, seeds: 0, visited: {} };
+const dayNight = { t: 0.32, len: 600, night: 0 };
+const isTouch = matchMedia('(pointer: coarse)').matches || 'ontouchstart' in window;
+const T = { lx: 0, ly: 0, jump: false, jumpHeld: false, attack: false, roll: false, use: false, sprint: false, abil: false, aim: false, cycle: false };
+const perf = { t: 0, n: 0, lowSince: 0, userSet: false };
+
+// ---------- hud helpers ----------
+function toast(t) { const d = document.createElement('div'); d.textContent = t; $('#toasts').appendChild(d); setTimeout(() => d.remove(), 3800); while ($('#toasts').children.length > 5) $('#toasts').firstChild.remove(); }
+const dmgEls = [];
+function showDmg(p, n) { const d = document.createElement('div'); d.textContent = n; d.style.cssText = 'position:absolute;font:700 18px sans-serif;color:#fff2c0;pointer-events:none;transition:opacity .6s'; $('#hud').appendChild(d); dmgEls.push({ d, p: p.clone(), t: 0.8 }); }
+function flashHud() { $('#hud').style.boxShadow = 'inset 0 0 120px rgba(255,40,40,.55)'; setTimeout(() => ($('#hud').style.boxShadow = ''), 180); }
+const uiOpen = () => !$('#menu').classList.contains('hide') || !$('#cook').classList.contains('hide') || !$('#title').classList.contains('hide') || !$('#story').classList.contains('hide') || !$('#dead').classList.contains('hide');
+function unlockPointer() { if (document.pointerLockElement) document.exitPointerLock(); }
+function closePanels() { $('#menu').classList.add('hide'); $('#cook').classList.add('hide'); }
+function fadeTo(mid) { const f = $('#fade'); f.style.opacity = 1; setTimeout(() => { mid(); setTimeout(() => (f.style.opacity = 0), 150); }, 650); }
 
 // ---------- world heightfield ----------
 const WH = 500, N = 320, STEP = (WH * 2) / N, NP = N + 1;
@@ -566,7 +597,7 @@ const lampPool = [0, 1, 2].map(() => { const l = new THREE.PointLight(0xffc070, 
 function updateLamps(dt) {
   const n = dayNight.night;
   const sorted = lamps.slice().sort((a, b) => a.p.distanceToSquared(P.pos) - b.p.distanceToSquared(P.pos));
-  lampPool.forEach((l, i) => { const lp = sorted[i]; if (!lp || inShrine) { l.intensity = 0; return; } l.position.copy(lp.p); l.intensity = lerp(l.intensity, n * 14 * (1 + Math.sin(animT * 7 + i) * 0.04), Math.min(1, dt * 3)); });
+  lampPool.forEach((l, i) => { const lp = sorted[i]; if (!lp || S.inShrine) { l.intensity = 0; return; } l.position.copy(lp.p); l.intensity = lerp(l.intensity, n * 14 * (1 + Math.sin(S.animT * 7 + i) * 0.04), Math.min(1, dt * 3)); });
   for (const lp of lamps) lp.lan.material.color.setRGB(1, 0.83, 0.54).multiplyScalar(0.55 + n * 0.9);
 }
 function updateHouses(dt) {
@@ -630,7 +661,7 @@ function breakObj(b, from) {
   audio.sfx(isPot ? 'shatter' : 'splinter');
   // something inside?
   const roll = Math.random();
-  if (roll < 0.3) addItem('apple', 1); else if (roll < 0.5) { P.arrows += 3; toast('获得 箭 ×3'); audio.sfx('pickup'); } else if (roll < 0.6) addItem('gold', 1);
+  if (roll < 0.3) fn.addItem('apple', 1); else if (roll < 0.5) { P.arrows += 3; toast('获得 箭 ×3'); audio.sfx('pickup'); } else if (roll < 0.6) fn.addItem('gold', 1);
   if (b.onBreak) b.onBreak();
   b.respawn = 240; // regrows after a while so the world never runs dry
 }
@@ -685,7 +716,7 @@ const life = (() => {
   flocks.forEach(([cx, cz, h], fi) => { for (let i = 0; i < 6; i++) { const m = new THREE.Mesh(birdG.clone(), new THREE.MeshBasicMaterial({ color: 0x2a2a30, side: THREE.DoubleSide })); scene.add(m); birds.push({ m, cx, cz, h: h + terrainH(cx, cz), r: 22 + i * 2.5, a: i * 0.35 + fi, sp: 0.22 + i * 0.01, ph: i }); } });
   return {
     update(dt, tt) {
-      const day = dayNight.night < 0.5 && !inShrine;
+      const day = dayNight.night < 0.5 && !S.inShrine;
       // butterflies stay near the player in grassy places by day
       for (const b of bf) {
         b.t -= dt;
@@ -702,17 +733,17 @@ const life = (() => {
         b.a += b.sp * dt; const x = b.cx + Math.cos(b.a) * b.r, z = b.cz + Math.sin(b.a) * b.r, y = b.h + Math.sin(b.a * 3 + b.ph) * 2;
         b.m.position.set(x, y, z); b.m.rotation.set(0, -b.a, Math.sin(b.a) * 0.2);
         const f = Math.sin(tt * 9 + b.ph) * 0.35; const pa = b.m.geometry.attributes.position; pa.setY(0, f); pa.setY(3, f); pa.needsUpdate = true;
-        b.m.visible = !inShrine;
+        b.m.visible = !S.inShrine;
       }
       // chimney smoke from nearby houses
-      if (!inShrine) for (const h of houses) if (h.chimney && Math.random() < dt * 4 && h.chimney.distanceTo(P.pos) < 90) emit(h.chimney.clone(), 1, 0xd8d4cc, 0.6, 3.2, 0.9, -1.2, 0.3);
+      if (!S.inShrine) for (const h of houses) if (h.chimney && Math.random() < dt * 4 && h.chimney.distanceTo(P.pos) < 90) emit(h.chimney.clone(), 1, 0xd8d4cc, 0.6, 3.2, 0.9, -1.2, 0.3);
     },
   };
 })();
 // planar water reflection (high quality only): mirror the camera across the sea plane and render at low res
 const mirrorCam = new THREE.PerspectiveCamera(); const reflPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0); let reflTick = 0;
 function updateReflection() {
-  const on = quality !== 'low' && !inShrine && camera.position.y - SEA < 120;
+  const on = S.quality !== 'low' && !S.inShrine && camera.position.y - SEA < 120;
   waterU.reflOn.value = on ? 0.9 : 0; if (!on || (reflTick++ & 1)) return;
   mirrorCam.copy(camera); mirrorCam.position.y = 2 * SEA - camera.position.y;
   const tgt = camera.position.clone().add(camFwd); tgt.y = 2 * SEA - tgt.y; mirrorCam.up.set(0, 1, 0); mirrorCam.lookAt(tgt); mirrorCam.updateMatrixWorld(); mirrorCam.updateProjectionMatrix();
@@ -744,7 +775,7 @@ function campfire(x, z, name) {
   const cf = { x, z, y, name, fl, pl };
   queueMicrotask(() => { for (const [ox, oz, big] of [[2.4, 1.1, true], [2.8, 0.4, false], [-2.3, 1.6, true]]) addPot(x + ox, terrainH(x + ox, z + oz), z + oz, big); addBarrel(x - 2.6, terrainH(x - 2.6, z + 0.6), z + 0.6); });
   campfires.push(cf);
-  interactables.push({ pos: new THREE.Vector3(x, y, z), r: 2.6, label: '烹饪 / 休息', act: () => openCook(cf) });
+  interactables.push({ pos: new THREE.Vector3(x, y, z), r: 2.6, label: '烹饪 / 休息', act: () => fn.openCook(cf) });
   markers.push({ x, z, label: name, type: 'fire' });
   return cf;
 }
@@ -853,7 +884,7 @@ function chest(x, y, z, loot) {
   boxCol(x, y, z, 1.4, 0.8, 0.9);
   const c = { x, y, z, loot, lid, open: false, id: chests.length };
   chests.push(c);
-  interactables.push({ pos: new THREE.Vector3(x, y, z), r: 2.2, label: '打开宝箱', cond: () => !c.open, act: () => openChest(c) });
+  interactables.push({ pos: new THREE.Vector3(x, y, z), r: 2.2, label: '打开宝箱', cond: () => !c.open, act: () => fn.openChest(c) });
   return c;
 }
 island(-205, 150, 30, 22, { chest: { arrows: 10, cryst: 3 }, cx: 4 });
@@ -896,7 +927,7 @@ for (const s of SHRINES) {
   const gem = new THREE.Mesh(new THREE.OctahedronGeometry(1.1), shrineTrim.clone()); gem.name = 'gem'; gem.position.y = 10.2; g.add(gem); s.gem = gem;
   const portal = new THREE.Mesh(new THREE.PlaneGeometry(3.7, 6.4), new THREE.MeshBasicMaterial({ color: 0x6fe3ff, transparent: true, opacity: 0.35, side: THREE.DoubleSide })); portal.position.y = 3.8; g.add(portal); s.portal = portal;
   const beam = new THREE.Mesh(new THREE.CylinderGeometry(0.6, 0.6, 400, 8, 1, true), new THREE.MeshBasicMaterial({ color: 0xffd36b, transparent: true, opacity: 0.35, depthWrite: false })); beam.position.y = 200; beam.visible = false; g.add(beam); s.beam = beam;
-  interactables.push({ pos: new THREE.Vector3(s.x, y, s.z), r: 3.4, label: (s.mini ? '进入回响小试 · ' : '进入回响试炼 · ') + s.name, act: () => enterShrine(s) });
+  interactables.push({ pos: new THREE.Vector3(s.x, y, s.z), r: 3.4, label: (s.mini ? '进入回响小试 · ' : '进入回响试炼 · ') + s.name, act: () => fn.enterShrine(s) });
   markers.push({ x: s.x, z: s.z, label: s.name, type: 'shrine', s });
 }
 
@@ -947,7 +978,7 @@ function buildShrine(s) {
     const m = new THREE.Mesh(new THREE.IcosahedronGeometry(0.9, 2), new THREE.MeshBasicMaterial({ color: 0xffe08a })); m.name = 'orb'; m.position.set(O + x, y + 1.6, z); s.int.add(m);
     const ped = mesh(new THREE.CylinderGeometry(0.8, 1, 0.8, 6), SWALL); ped.position.set(O + x, y + 0.4, z); s.int.add(ped);
     s.orb = m; s.orbPos = new THREE.Vector3(O + x, y, z);
-    interactables.push({ pos: s.orbPos, r: 2.6, label: '触碰回响之核', cond: () => inShrine === s && m.visible, act: () => completeShrine(s) });
+    interactables.push({ pos: s.orbPos, r: 2.6, label: '触碰回响之核', cond: () => S.inShrine === s && m.visible, act: () => fn.completeShrine(s) });
   };
   s.start = new THREE.Vector3(O, 0, 4);
   if (s.id === 0) { // 光索
@@ -1007,7 +1038,7 @@ function buildMini(s, orb) {
       const arrow = new THREE.Mesh(new THREE.ConeGeometry(0.25, 0.8, 8).rotateZ(-Math.PI / 2).translate(1, 0, 0), new THREE.MeshBasicMaterial({ color: 0xffd36b })); arrow.name = 'arr'; arrow.position.y = 1.3; g.add(arrow);
       addCol({ t: 'cyl', x, z, r: 1.0, y0: 0, y1: 1.6, climb: false });
       const pr = { gx, gz, d, g, arrow };
-      interactables.push({ pos: new THREE.Vector3(x, 0, z), r: 2.6, label: '转动棱晶', cond: () => inShrine === s && !s.gateOpen, act: () => { pr.d = (pr.d + 1) % 4; audio.sfx('tick'); } });
+      interactables.push({ pos: new THREE.Vector3(x, 0, z), r: 2.6, label: '转动棱晶', cond: () => S.inShrine === s && !s.gateOpen, act: () => { pr.d = (pr.d + 1) % 4; audio.sfx('tick'); } });
       return pr;
     });
     s.beamLine = new THREE.Line(new THREE.BufferGeometry().setFromPoints(new Array(16).fill(0).map(() => new THREE.Vector3())), new THREE.LineBasicMaterial({ color: 0xfff2a0 })); s.beamLine.frustumCulled = false; s.int.add(s.beamLine);
@@ -1046,7 +1077,7 @@ function buildMini(s, orb) {
   }
 }
 function updatePuzzles(dt, tt) {
-  const s = inShrine; if (!s || !s.mini) return;
+  const s = S.inShrine; if (!s || !s.mini) return;
   if (s.mini === 'prism') {
     const pts = []; let { gx, gz } = s.emitter, [dx, dz] = PRISM_DIRS[s.emitter.dir]; const [ex, ez] = s.cell(gx, gz); pts.push(new THREE.Vector3(ex + 2.1, 1.3, ez)); let hit = false;
     for (let k = 0; k < 14; k++) {
@@ -1058,7 +1089,7 @@ function updatePuzzles(dt, tt) {
     }
     const a = s.beamLine.geometry.attributes.position; for (let i = 0; i < 16; i++) { const p = pts[Math.min(i, pts.length - 1)]; a.setXYZ(i, p.x, p.y, p.z); } a.needsUpdate = true;
     for (const p of s.prisms) { p.arrow.rotation.y = -Math.atan2(-PRISM_DIRS[p.d][1], PRISM_DIRS[p.d][0]); }
-    if (hit && !s.gateOpen) { openGate(s); s.recvMesh.material.color.set(0xffd36b); }
+    if (hit && !s.gateOpen) { fn.openGate(s); s.recvMesh.material.color.set(0xffd36b); }
   } else if (s.mini === 'mover') {
     for (const m of s.movers) {
       const nx = s.ox + Math.sin(tt * m.spd + m.ph) * m.amp; const c = m.c; const dx = nx - (c.x0 + c.x1) / 2;
@@ -1066,14 +1097,14 @@ function updatePuzzles(dt, tt) {
     }
   } else if (s.mini === 'race') {
     const pl = s.racePlate;
-    if (!s.gateOpen && !s.passed && P.state === 'ground' && Math.abs(P.pos.x - pl.x) < 1.4 && Math.abs(P.pos.z - pl.z) < 1.4) { openGate(s, true); s.raceT = 9; toast('晶门开启 9 秒——快跑！'); }
+    if (!s.gateOpen && !s.passed && P.state === 'ground' && Math.abs(P.pos.x - pl.x) < 1.4 && Math.abs(P.pos.z - pl.z) < 1.4) { fn.openGate(s, true); s.raceT = 9; toast('晶门开启 9 秒——快跑！'); }
     if (s.gateOpen && !s.passed) {
       s.raceT -= dt; if (Math.floor(s.raceT + dt) !== Math.floor(s.raceT)) audio.sfx('tick');
       if (P.pos.z < -50.8) { s.passed = true; toast('冲过去了！'); }
-      else if (s.raceT <= 0) closeGate(s);
+      else if (s.raceT <= 0) fn.closeGate(s);
     }
   } else if (s.mini === 'target') {
-    if (!s.gateOpen && s.targets.every((t) => t.lit)) openGate(s);
+    if (!s.gateOpen && s.targets.every((t) => t.lit)) fn.openGate(s);
   } else if (s.mini === 'fan') {
     for (const b of s.blades) b.rotation.y += dt * 8;
   }
@@ -1106,9 +1137,9 @@ function crateStack(cx, cz, n, rot = 0) {
 }
 crateStack(-66, 141, 6, 0.3); crateStack(-50, 152, 3, 1.2); crateStack(-72, 152, 4, -0.4); crateStack(-58, 110, 3, 0.8);
 function updateProps(dt) {
-  if (inShrine) return;
+  if (S.inShrine) return;
   // shove crates we walk into
-  const wd = wishDir(), sp = wd.mag * 7;
+  const wd = fn.wishDir(), sp = wd.mag * 7;
   if (P.state === 'ground' && wd.mag > 0.2) {
     const fx = wd.x / Math.hypot(wd.x, wd.z), fz = wd.z / Math.hypot(wd.x, wd.z);
     for (const c of crates) { const m = c.mesh.position; const dx = m.x - P.pos.x, dz = m.z - P.pos.z, d = Math.hypot(dx, dz);
@@ -1122,14 +1153,8 @@ function updateProps(dt) {
 }
 
 // ---------- player ----------
-const P = {
-  pos: new THREE.Vector3(-60, VIL.h, 128), vel: new THREE.Vector3(), yaw: Math.PI, state: 'ground', hp: 12, maxHp: 12, st: 100, maxSt: 100, ex: false, en: 100,
-  inv: { apple: 3, mush: 0, gold: 0, pepper: 0, lotus: 0, cryst: 0, horn: 0 }, foods: [], arrows: 10, weapons: ['travel'], weapon: 'travel',
-  abil: [false, false, false], sel: 0, inv0: 0, atkT: 0, combo: 0, comboT: 0, aim: false, bowCd: 0, climbT: 0, climb: null, zip: null, roll: 0, rollDir: new THREE.Vector3(),
-  lastSafe: new THREE.Vector3(-60, VIL.h, 128), safeT: 0, atkBuff: 0, hurtT: 0, stDelay: 0, fallStart: 0, airT: 0, anim: 0,
-};
+P.pos.y = P.lastSafe.y = VIL.h; // P itself lives in shared state
 const WEAPONS = { travel: { name: '旅者短剑', dmg: 9, spd: 1 }, gale: { name: '青岚刃', dmg: 15, spd: 1.1 }, frost: { name: '霜脊大剑', dmg: 24, spd: 0.75 } };
-const RAD = 0.42, HEIGHT = 1.75;
 
 // player model: skeletal-animated rig (CC0 motion library) dressed in 岚's original outfit
 const pm = (() => {
@@ -1158,22 +1183,22 @@ addBlob(() => P.pos, 0.42, () => P.state !== 'swim' && P.state !== 'climb');
 const owl = (() => { const g = buildOwl(); scene.add(g); return g; })();
 
 // ---------- input ----------
-const keys = new Set(), pressed = new Set(); let mouseDX = 0, mouseDY = 0, mbL = false, mbR = false, mbLp = false, wheel = 0;
+const keys = new Set(), pressed = new Set(); let mbL = false, mbR = false; S.mouseDX = 0; S.mouseDY = 0; S.mbLp = false; S.wheel = 0;
 const pad = { lx: 0, ly: 0, rx: 0, ry: 0, b: [], pb: [] };
-addEventListener('keydown', (e) => { if (e.code === 'Tab') e.preventDefault(); if (!keys.has(e.code)) pressed.add(e.code); keys.add(e.code); onAnyKey(e); });
+addEventListener('keydown', (e) => { if (e.code === 'Tab') e.preventDefault(); if (!keys.has(e.code)) pressed.add(e.code); keys.add(e.code); fn.onAnyKey(e); });
 addEventListener('keyup', (e) => keys.delete(e.code));
 addEventListener('blur', () => { keys.clear(); mbL = mbR = false; });
 canvas.addEventListener('mousedown', (e) => {
   if (!locked && !uiOpen()) { try { const r = canvas.requestPointerLock(); if (r && r.catch) r.catch(() => {}); } catch (_) {} }
-  if (e.button === 0) { mbL = true; mbLp = true; } if (e.button === 2) mbR = true;
+  if (e.button === 0) { mbL = true; S.mbLp = true; } if (e.button === 2) mbR = true;
   audio.init();
 });
 addEventListener('mouseup', (e) => { if (e.button === 0) mbL = false; if (e.button === 2) mbR = false; });
 addEventListener('contextmenu', (e) => e.preventDefault());
 let locked = false, dragging = false;
-document.addEventListener('pointerlockchange', () => { locked = document.pointerLockElement === canvas; if (!locked && gameOn && !uiOpen() && !dlg.open) openMenu('sys'); });
-addEventListener('mousemove', (e) => { if (locked) { mouseDX += e.movementX; mouseDY += e.movementY; } else if (e.buttons & 1 && gameOn && !uiOpen()) { mouseDX += e.movementX * 1.5; mouseDY += e.movementY * 1.5; } });
-addEventListener('wheel', (e) => { wheel += Math.sign(e.deltaY); }, { passive: true });
+document.addEventListener('pointerlockchange', () => { locked = document.pointerLockElement === canvas; if (!locked && S.gameOn && !uiOpen() && !dlg.open) fn.openMenu('sys'); });
+addEventListener('mousemove', (e) => { if (locked) { S.mouseDX += e.movementX; S.mouseDY += e.movementY; } else if (e.buttons & 1 && S.gameOn && !uiOpen()) { S.mouseDX += e.movementX * 1.5; S.mouseDY += e.movementY * 1.5; } });
+addEventListener('wheel', (e) => { S.wheel += Math.sign(e.deltaY); }, { passive: true });
 const down = (c) => keys.has(c), tap = (c) => pressed.has(c);
 function pollPad() {
   const gp = navigator.getGamepads ? [...navigator.getGamepads()].find((g) => g) : null;
@@ -1187,25 +1212,24 @@ const pb = (i) => !!pad.b[i], pbt = (i) => !!pad.b[i] && !pad.pb[i];
 const act = {
   jump: () => tap('Space') || pbt(0), jumpHeld: () => down('Space') || pb(0),
   sprint: () => down('ShiftLeft') || down('ShiftRight') || pb(1),
-  attack: () => mbLp || pbt(2) || (pbt(7) && !P.aim),
+  attack: () => S.mbLp || pbt(2) || (pbt(7) && !P.aim),
   interact: () => tap('KeyE') || pbt(3),
-  aim: () => mbR || pb(6), shoot: () => mbLp || pbt(7),
+  aim: () => mbR || pb(6), shoot: () => S.mbLp || pbt(7),
   roll: () => tap('KeyC') || pbt(13),
   abilHeld: () => down('KeyQ') || pb(5), abilCycle: () => pbt(4),
 };
 
 // ---------- camera ----------
 const cam = { yaw: Math.PI, pitch: 0.28, dist: 7, sens: 0.0024, cur: new THREE.Vector3(), shake: 0 };
-const camFwd = new THREE.Vector3();
 function camBlocked(q) {
   for (const c of nearCols(q.x, q.z, 0.3)) { if (c.dyn || c.temp || c.noCam) continue; if (c.t === 'box' ? (q.x > c.x0 - 0.2 && q.x < c.x1 + 0.2 && q.z > c.z0 - 0.2 && q.z < c.z1 + 0.2 && q.y > c.y0 - 0.2 && q.y < c.y1 + 0.2) : (Math.hypot(q.x - c.x, q.z - c.z) < c.r + 0.2 && q.y > c.y0 && q.y < c.y1)) return true; }
   return false;
 }
 function updateCamera(dt) {
-  cam.yaw -= mouseDX * cam.sens + pad.rx * 2.6 * dt; cam.pitch += mouseDY * cam.sens + pad.ry * 1.8 * dt;
-  mouseDX = mouseDY = 0;
+  cam.yaw -= S.mouseDX * cam.sens + pad.rx * 2.6 * dt; cam.pitch += S.mouseDY * cam.sens + pad.ry * 1.8 * dt;
+  S.mouseDX = S.mouseDY = 0;
   cam.pitch = clamp(cam.pitch, -0.9, 1.25);
-  const aiming = P.aim || abilAiming;
+  const aiming = P.aim || S.abilAiming;
   const dist = lerp(cam.dist, aiming ? 3.2 : P.state === 'glide' ? 8.5 : 6.5, 1);
   cam.dist = lerp(cam.dist, dist, Math.min(1, dt * 6));
   const tgt = P.pos.clone(); tgt.y += 1.55;
@@ -1227,7 +1251,8 @@ function updateCamera(dt) {
 }
 
 // ---------- player update ----------
-let inShrine = null;
+Object.assign(fn, { wishDir }); // called from earlier modules
+S.inShrine = null;
 const G = 25;
 function inUpdraft(p) {
   for (const u of updrafts) if (u.active && (p.x - u.x) ** 2 + (p.z - u.z) ** 2 < u.r * u.r && p.y > u.y0 - 2 && p.y < u.top) return u;
@@ -1253,7 +1278,7 @@ function land() {
   if (vy < -6) { P.landT = Math.min(0.35, -vy * 0.012); footDust(P.pos, Math.min(18, -vy * 0.8)); }
   P.state = 'ground'; P.vel.y = 0; P.airT = 0; audio.sfx('land');
 }
-function dustColor(x, z) { const h = terrainH(x, z), b = biome(x, z, h); return b === 'desert' ? 0xe8cf9a : b === 'snow' ? 0xffffff : inShrine ? 0x8fa0b0 : 0xc8b890; }
+function dustColor(x, z) { const h = terrainH(x, z), b = biome(x, z, h); return b === 'desert' ? 0xe8cf9a : b === 'snow' ? 0xffffff : S.inShrine ? 0x8fa0b0 : 0xc8b890; }
 function footDust(p, n = 4) { emit(new THREE.Vector3(p.x, p.y + 0.08, p.z), n | 0, dustColor(p.x, p.z), 1.6, 0.5, 0.35, 1.5, 0.3); }
 function updatePlayer(dt) {
   const w = wishDir();
@@ -1267,14 +1292,14 @@ function updatePlayer(dt) {
   P.stDelay -= dt;
   if ((P.state === 'ground' || P.state === 'roll') && P.stDelay <= 0) { P.st = Math.min(P.maxSt, P.st + (P.ex ? 26 : 40) * dt); if (P.ex && P.st >= P.maxSt * 0.35) P.ex = false; }
   P.en = Math.min(100, P.en + (P.state === 'ground' ? 14 : 5) * dt);
-  P.aim = act.aim() && (P.state === 'ground' || P.state === 'air' || P.state === 'glide') && !abilAiming;
-  const tryAttack = act.attack() && !P.aim && !abilAiming && P.atkT <= 0 && (P.state === 'ground' || P.state === 'air');
+  P.aim = act.aim() && (P.state === 'ground' || P.state === 'air' || P.state === 'glide') && !S.abilAiming;
+  const tryAttack = act.attack() && !P.aim && !S.abilAiming && P.atkT <= 0 && (P.state === 'ground' || P.state === 'air');
   if (tryAttack) { const wpn = WEAPONS[P.weapon]; P.combo = P.comboT > 0 ? (P.combo + 1) % 3 : 0; P.atkT = 0.42 / wpn.spd; P.atkHit = false; P.comboT = 0.75; audio.sfx('swing'); }
   P.comboT -= dt;
-  if (P.atkT > 0) { P.atkT -= dt; const wpn = WEAPONS[P.weapon]; if (!P.atkHit && P.atkT < 0.3 / wpn.spd) { P.atkHit = true; meleeHit(wpn.dmg * (P.combo === 2 ? 1.6 : 1) * (P.atkBuff > 0 ? 1.5 : 1)); } }
+  if (P.atkT > 0) { P.atkT -= dt; const wpn = WEAPONS[P.weapon]; if (!P.atkHit && P.atkT < 0.3 / wpn.spd) { P.atkHit = true; fn.meleeHit(wpn.dmg * (P.combo === 2 ? 1.6 : 1) * (P.atkBuff > 0 ? 1.5 : 1)); } }
   // bow
   P.bowCd -= dt;
-  if (P.aim && act.shoot() && P.bowCd <= 0) { if (P.arrows > 0) { shootArrow(); P.bowCd = 0.45; } else toast('没有箭了'); }
+  if (P.aim && act.shoot() && P.bowCd <= 0) { if (P.arrows > 0) { fn.shootArrow(); P.bowCd = 0.45; } else toast('没有箭了'); }
 
   const S = P.state;
   if (S === 'ground') {
@@ -1306,7 +1331,7 @@ function updatePlayer(dt) {
     if (g.col && g.col.mover) { P.pos.x += g.col.dx || 0; P.pos.z += g.col.dz || 0; }
     if (act.jump()) { P.state = 'air'; P.vel.y = 8.8; audio.sfx('jump'); }
     if (up && up.top - P.pos.y > 4) { P.state = 'air'; P.vel.y = 12; audio.sfx('wind'); }
-    if (P.pos.y < SEA - 0.9 && terrainH(P.pos.x, P.pos.z) < SEA - 1 && !inShrine) P.state = 'swim';
+    if (P.pos.y < SEA - 0.9 && terrainH(P.pos.x, P.pos.z) < SEA - 1 && !S.inShrine) P.state = 'swim';
     P.safeT += dt; if (P.safeT > 1 && !g.col?.temp && Math.hypot(sgx, sgz) < 0.6 && P.pos.y > SEA + 0.5) { P.safeT = 0; P.lastSafe.copy(P.pos); }
   } else if (S === 'roll') {
     P.roll -= dt; const sp = 12 * (P.roll / 0.42 + 0.3);
@@ -1340,7 +1365,7 @@ function updatePlayer(dt) {
     }
     const g = groundAt(P.pos.x, P.pos.z, P.pos.y - P.vel.y * dt);
     if (P.pos.y <= g.h && P.vel.y <= 0.5) { P.pos.y = g.h; if (glide) { P.state = 'ground'; P.vel.y = 0; P.landT = 0.12; footDust(P.pos, 6); } else land(); }
-    if (P.pos.y < SEA - 0.9 && th < SEA - 1 && !inShrine) { P.state = 'swim'; P.vel.y = 0; audio.sfx('splash'); }
+    if (P.pos.y < SEA - 0.9 && th < SEA - 1 && !S.inShrine) { P.state = 'swim'; P.vel.y = 0; audio.sfx('splash'); }
   } else if (S === 'climb') {
     const C = P.climb; const moving = Math.abs(w.my) + Math.abs(w.mx) > 0.1;
     useStamina((moving ? 9 : 2) * dt);
@@ -1400,14 +1425,14 @@ function updatePlayer(dt) {
   // facing
   if (P.state === 'ground' || P.state === 'air' || P.state === 'glide' || P.state === 'swim' || P.state === 'roll') {
     let ty = null;
-    if (P.aim || abilAiming) ty = cam.yaw; else if (P.state === 'roll') ty = Math.atan2(-P.rollDir.x, -P.rollDir.z); else if (w.mag > 0.1) ty = Math.atan2(-w.x, -w.z);
-    if (ty !== null) P.yaw += angDiff(P.yaw, ty) * Math.min(1, dt * (P.aim || abilAiming ? 14 : P.state === 'glide' ? 4 : 10));
+    if (P.aim || S.abilAiming) ty = cam.yaw; else if (P.state === 'roll') ty = Math.atan2(-P.rollDir.x, -P.rollDir.z); else if (w.mag > 0.1) ty = Math.atan2(-w.x, -w.z);
+    if (ty !== null) P.yaw += angDiff(P.yaw, ty) * Math.min(1, dt * (P.aim || S.abilAiming ? 14 : P.state === 'glide' ? 4 : 10));
   }
   // fell out of world / shrine
-  if (inShrine && P.pos.y < -18) { hurt(2, null, true); P.pos.copy(inShrine.start); P.vel.set(0, 0, 0); P.state = 'ground'; }
-  if (!inShrine && P.pos.y < -40) { P.pos.copy(P.lastSafe); P.vel.set(0, 0, 0); P.state = 'ground'; }
+  if (S.inShrine && P.pos.y < -18) { hurt(2, null, true); P.pos.copy(S.inShrine.start); P.vel.set(0, 0, 0); P.state = 'ground'; }
+  if (!S.inShrine && P.pos.y < -40) { P.pos.copy(P.lastSafe); P.vel.set(0, 0, 0); P.state = 'ground'; }
   // world bounds
-  if (!inShrine) { const d = Math.hypot(P.pos.x, P.pos.z); if (d > 490) { P.pos.x *= 490 / d; P.pos.z *= 490 / d; } }
+  if (!S.inShrine) { const d = Math.hypot(P.pos.x, P.pos.z); if (d > 490) { P.pos.x *= 490 / d; P.pos.z *= 490 / d; } }
 }
 function zipArrive(Z) {
   const n = Z.normal;
@@ -1421,7 +1446,7 @@ function hurt(n, from, env = false) {
   if (P.hurtT > 0 && !env) return; if (P.state === 'dead') return;
   P.hp -= n; P.hurtT = 0.9; cam.shake = 0.25; audio.sfx('hurt'); flashHud();
   if (from && P.state !== 'climb') { const d = P.pos.clone().sub(from); d.y = 0; d.normalize(); P.vel.set(d.x * 8, 5, d.z * 8); if (P.state === 'ground') P.state = 'air'; }
-  if (P.hp <= 0) { P.hp = 0; die(); }
+  if (P.hp <= 0) { P.hp = 0; fn.die(); }
 }
 
 // ---------- particles ----------
@@ -1458,6 +1483,7 @@ function updateParticles(dt) {
 }
 
 // ---------- enemies ----------
+Object.assign(fn, { meleeHit }); // called from earlier modules
 const enemies = [];
 const EDEF = {
   mist: { name: '雾傀', hp: 28, r: 0.8, spd: 4.6, dmg: 4, range: 1.9, sight: 24, drops: [['cryst', 0.7], ['horn', 0.5]] },
@@ -1500,8 +1526,8 @@ function killEnemy(e) {
   e.alive = false; e.m.visible = false; e.deadT = 0;
   emit(e.pos.clone().setY(e.pos.y + 0.8), 40, 0x9a6ad0, 5, 1.1, 0.6, -1, 1.2);
   audio.sfx('poof');
-  for (const [it, p] of e.d.drops) if (rand() < p) addItem(it, 1);
-  if (e.shrine) checkCombatShrine(e.shrine);
+  for (const [it, p] of e.d.drops) if (rand() < p) fn.addItem(it, 1);
+  if (e.shrine) fn.checkCombatShrine(e.shrine);
 }
 function meleeHit(dmg) {
   const fx = -Math.sin(P.yaw), fz = -Math.cos(P.yaw); let hit = false;
@@ -1519,17 +1545,17 @@ function meleeHit(dmg) {
   for (const t of nearTrees(P.pos.x, P.pos.z, 2.6)) {
     const dx = t.x - P.pos.x, dz = t.z - P.pos.z, d = Math.hypot(dx, dz); if ((dx * fx + dz * fz) / (d || 1) < 0.2) continue;
     hit = true; audio.sfx('thunk'); emit(new THREE.Vector3(t.x, t.y + 3.5 * t.s, t.z), 18, t.type === 'pine' ? 0x4a7a52 : t.type === 'dry' ? 0xc8b860 : 0x7ab04a, 2.5, 1.6, 0.35, 1.2, 2.5);
-    if (t.type === 'round' && !(t.fruitT > animT) && Math.random() < 0.45) { t.fruitT = animT + 60; addItem('apple', 1); }
+    if (t.type === 'round' && !(t.fruitT > S.animT) && Math.random() < 0.45) { t.fruitT = S.animT + 60; fn.addItem('apple', 1); }
     break;
   }
-  if (hit) { cam.shake = 0.12; hitstop = 0.05; }
+  if (hit) { cam.shake = 0.12; S.hitstop = 0.05; }
 }
-let hitstop = 0;
+S.hitstop = 0;
 function updateEnemies(dt) {
   for (const e of enemies) {
     if (!e.alive) { e.deadT += dt; continue; }
-    if (inShrine && e.shrine !== inShrine) continue;
-    if (!inShrine && e.shrine) continue;
+    if (S.inShrine && e.shrine !== S.inShrine) continue;
+    if (!S.inShrine && e.shrine) continue;
     const dp = P.pos.clone().sub(e.pos); const dist = Math.hypot(dp.x, dp.z);
     if (dist > 85) { e.m.visible = false; continue; } e.m.visible = true;
     e.t += dt; e.hitT -= dt; e.atkT -= dt;
@@ -1599,6 +1625,7 @@ function respawnEnemies() {
 }
 
 // ---------- arrows ----------
+Object.assign(fn, { shootArrow }); // called from earlier modules
 const arrows = [];
 const arrowGeo = new THREE.CylinderGeometry(0.03, 0.03, 0.9, 4).rotateX(Math.PI / 2), arrowMat = toon(0xe8d8b0);
 function shootArrow() {
@@ -1626,7 +1653,7 @@ function updateArrows(dt) {
       }
       if (!hit && hitBreakables(a.pos, 0.15, null, 2, a.pos.clone().sub(a.vel))) hit = true;
       if (hit) { scene.remove(a.m); arrows.splice(i, 1); break; }
-      if (inShrine && inShrine.targets) { const tg = inShrine.targets.find((t) => !t.lit && t.m.position.distanceTo(a.pos) < 1.1); if (tg) { tg.lit = true; tg.m.material.color.set(0xffd36b); audio.sfx('chest'); emit(a.pos, 16, 0xffd36b, 3, 0.5, 0.3); toast(`靶心命中（${inShrine.targets.filter((t) => t.lit).length}/3）`); scene.remove(a.m); arrows.splice(i, 1); break; } }
+      if (S.inShrine && S.inShrine.targets) { const tg = S.inShrine.targets.find((t) => !t.lit && t.m.position.distanceTo(a.pos) < 1.1); if (tg) { tg.lit = true; tg.m.material.color.set(0xffd36b); audio.sfx('chest'); emit(a.pos, 16, 0xffd36b, 3, 0.5, 0.3); toast(`靶心命中（${S.inShrine.targets.filter((t) => t.lit).length}/3）`); scene.remove(a.m); arrows.splice(i, 1); break; } }
       if (pointSolid(a.pos.x, a.pos.y, a.pos.z)) { a.stuck = true; a.life = 6; audio.sfx('thunk'); break; }
     }
     if (!a.stuck) a.m.lookAt(a.pos.clone().add(a.vel));
@@ -1639,7 +1666,7 @@ const ABIL = [
   { name: '星砂构筑', cost: 25, desc: '在准星处凝出一块星砂踏台；在空中对着天空使用则会出现在脚下。最多同时存在 3 块。' },
   { name: '风铃', cost: 35, desc: '在脚下唤起上升气流，把你托上高空，之后可以展开叶翼滑翔。' },
 ];
-let abilAiming = false, abilWas = false;
+let abilWas = false; S.abilAiming = false;
 const blocks = [];
 const blockMat = new THREE.MeshToonMaterial({ color: 0x8fe8ff, gradientMap: gradTex, emissive: 0x1d5f7a, transparent: true, opacity: 0.92 });
 const ghost = new THREE.Mesh(new THREE.BoxGeometry(3, 1.2, 3), new THREE.MeshBasicMaterial({ color: 0x8fe8ff, transparent: true, opacity: 0.3, depthWrite: false })); ghost.visible = false; scene.add(ghost);
@@ -1658,11 +1685,11 @@ function blockSpot() {
   return null;
 }
 function updateAbility(dt) {
-  if (wheel) { cycleAbil(wheel > 0 ? 1 : -1); wheel = 0; }
+  if (S.wheel) { cycleAbil(S.wheel > 0 ? 1 : -1); S.wheel = 0; }
   if (tap('Digit1')) selAbil(0); if (tap('Digit2')) selAbil(1); if (tap('Digit3')) selAbil(2);
   if (act.abilCycle()) cycleAbil(1);
   const held = act.abilHeld() && P.abil[P.sel] && ['ground', 'air', 'glide', 'climb', 'swim'].includes(P.state);
-  abilAiming = held && P.sel !== 2;
+  S.abilAiming = held && P.sel !== 2;
   ghost.visible = ring.visible = false;
   if (held && P.sel === 1) { const s = blockSpot(); if (s) { ghost.visible = true; ghost.position.set(s.x, s.y + 0.6, s.z); } }
   if (held && P.sel === 0) { const h = abilRay(); if (h) { ring.visible = true; ring.position.copy(h.point); ring.lookAt(h.point.clone().add(h.normal)); } }
@@ -1675,8 +1702,8 @@ function updateAbility(dt) {
   // temp updrafts
   for (let i = updrafts.length - 1; i >= 0; i--) { const u = updrafts[i]; if (u.life !== undefined) { u.life -= dt; u.mesh.material.opacity = Math.min(1, u.life); if (u.life <= 0) { scene.remove(u.mesh); updrafts.splice(i, 1); } } }
   // shrine plate
-  if (inShrine && inShrine.plate && !inShrine.gateOpen) {
-    const pl = inShrine.plate; for (const b of blocks) if (Math.abs(b.x - pl.x) < 2.6 && Math.abs(b.z - pl.z) < 2.6 && b.y < 0.6) { openGate(inShrine); break; }
+  if (S.inShrine && S.inShrine.plate && !S.inShrine.gateOpen) {
+    const pl = S.inShrine.plate; for (const b of blocks) if (Math.abs(b.x - pl.x) < 2.6 && Math.abs(b.z - pl.z) < 2.6 && b.y < 0.6) { fn.openGate(S.inShrine); break; }
   }
 }
 function removeBlock(b) { scene.remove(b.m); remCol(b.col); phys.remStatic(b.col); for (const c of crates) c.body.wakeUp(); blocks.splice(blocks.indexOf(b), 1); emit(new THREE.Vector3(b.x, b.y + 0.6, b.z), 14, 0x8fe8ff, 3, 0.6, 0.4, -1, 2); }
@@ -1733,8 +1760,8 @@ function damageBoss(d) {
   if (boss.hp <= 0 && boss.alive) { boss.alive = false; bossDefeated(); }
 }
 function updateBoss(dt) {
-  const near = !inShrine && Q.main >= 2 && boss.alive && P.pos.distanceTo(boss.home) < 70 && P.pos.y > CROWN.y - 6;
-  if (near && !boss.active) { boss.active = true; boss.g.visible = true; boss.hp = boss.maxHp; $('#bossbar').classList.remove('hide'); audio.mood = 'boss'; toast('蚀心苏醒了！'); if (!Q.bossIntro) { Q.bossIntro = 1; say([{ n: '萤', t: '那就是蚀心……它的眼睛睁开时，用箭射它！它坠落后就用剑狠狠攻击！' }]); } }
+  const near = !S.inShrine && Q.main >= 2 && boss.alive && P.pos.distanceTo(boss.home) < 70 && P.pos.y > CROWN.y - 6;
+  if (near && !boss.active) { boss.active = true; boss.g.visible = true; boss.hp = boss.maxHp; $('#bossbar').classList.remove('hide'); audio.mood = 'boss'; toast('蚀心苏醒了！'); if (!Q.bossIntro) { Q.bossIntro = 1; fn.say([{ n: '萤', t: '那就是蚀心……它的眼睛睁开时，用箭射它！它坠落后就用剑狠狠攻击！' }]); } }
   if (boss.active && (!near && boss.alive)) { if (P.pos.distanceTo(boss.home) > 110 || P.pos.y < CROWN.y - 30) { boss.active = false; boss.g.visible = false; $('#bossbar').classList.add('hide'); audio.mood = null; boss.minions.forEach((m) => { m.alive = false; m.m.visible = false; }); } }
   if (!boss.active) return;
   const B = boss; B.t += dt;
@@ -1767,8 +1794,8 @@ function bossDefeated() {
   boss.g.visible = false; $('#bossbar').classList.add('hide'); audio.mood = null; boss.active = false;
   for (const m of boss.minions) if (m.alive) killEnemy(m);
   for (let i = 0; i < 6; i++) setTimeout(() => emit(boss.core.position, 60, [0xffd36b, 0xc47bff, 0xffffff][i % 3], 12, 1.5, 0.8, 1, 3), i * 300);
-  Q.main = 3; saveGame(); audio.sfx('fanfare');
-  setTimeout(() => story([
+  Q.main = 3; fn.saveGame(); audio.sfx('fanfare');
+  setTimeout(() => fn.story([
     '蚀心碎裂的瞬间，一道金色的光从天轴之冠直贯云霄。',
     '断裂的天轴开始自行生长，一节一节地，重新连起了大地与天空。灰紫色的雾在晨光里退散。',
     '晨钟村的钟，时隔许久再次响起。墨衡站在钟楼下，抬头望着你从天空落下的方向。',
@@ -1777,6 +1804,7 @@ function bossDefeated() {
 }
 
 // ---------- NPCs & dialogue ----------
+Object.assign(fn, { say }); // called from earlier modules
 const npcs = [];
 function makeNPC(name, x, z, look, talk) {
   const y = groundAt(x, z, 999).h; const h = buildSkinned({ scarf: !!look.accent, ...look }); const g = h.root; g.position.set(x, y, z); scene.add(g);
@@ -1788,7 +1816,6 @@ function makeNPC(name, x, z, look, talk) {
   interactables.push({ pos: n.pos, r: 2.8, label: '与' + name + '交谈', act: () => { g.lookAt(P.pos.x, y, P.pos.z); g.rotateY(Math.PI); talk(); } });
   return n;
 }
-const dlg = { open: false, q: [], cb: null, typing: 0, full: '' };
 function say(lines, cb) { dlg.q = lines.slice(); dlg.cb = cb; dlg.open = true; $('#dialog').classList.remove('hide'); nextLine(); }
 function nextLine() {
   const L = dlg.q.shift();
@@ -1818,7 +1845,6 @@ function updateDialog(dt) {
   }
 }
 
-const Q = { main: 0, shrines: [false, false, false, false], shroom: 0, opened: [], intro: 0, bossIntro: 0, seeds: 0, visited: {} };
 const MO = '墨衡', AP = '阿朴', XI = '汐';
 makeNPC(MO, -56, 147, { coat: 0x5a4a7a, coat2: 0x463a60, hair: 0xd8d4cc, hairStyle: 'short', beard: true, hat: 'cap', hatCol: 0x3a2a4a, accent: 0xc9a24b, pants: 0x3a3440, cane: true, height: 1.6, eye: 0x4a3a2a }, () => {
   if (Q.main === 0) {
@@ -1829,7 +1855,7 @@ makeNPC(MO, -56, 147, { coat: 0x5a4a7a, coat2: 0x463a60, hair: 0xd8d4cc, hairSty
       { n: MO, t: '天轴的力量化作了四处「回响试炼」，分散在苍垣各地。每通过一处，手甲就会记起一种力量。' },
       { n: MO, t: '等四处试炼的灯标都亮起，广场中央的天风之柱就会重新升起，把你送上天轴之冠——蚀心就盘踞在那里。' },
       { n: MO, t: '先去村子南边的「光索之试」吧。路上饿了就用篝火做点吃的。还有，跟着那只发光的小猫头鹰走，它叫萤，会给你提示。' },
-    ], () => { Q.main = 1; toast('新任务：完成四处回响试炼'); saveGame(); });
+    ], () => { Q.main = 1; toast('新任务：完成四处回响试炼'); fn.saveGame(); });
   } else if (Q.main === 1) {
     const n = mainDone();
     say([{ n: MO, t: `已经亮了 ${n} 处灯标了。还剩 ${4 - n} 处。打开地图（M）可以看到试炼的位置。` }, { n: MO, t: '对了，攀爬会消耗精力，精力耗尽前记得找个落脚点。料理里的金叶草能帮你恢复精力。' }]);
@@ -1851,12 +1877,13 @@ makeNPC(AP, -44, 134, { coat: 0xb5733b, coat2: 0x8a5228, hair: 0x2a2220, hairSty
 makeNPC(XI, 114, 79, { coat: 0xf2efe6, coat2: 0xdcd6c6, dress: 0x3f8fb0, hair: 0x1f2a3a, hairStyle: 'long', accent: 0xff8a7a, height: 1.6, eye: 0x2a5a9a }, () => {
   if (Q.shroom === 0) say([{ n: XI, t: '你好呀，旅人。我在镜湖边等爷爷回来，想给他煮一锅菌菇汤……可是林子里到处都是雾傀。' }, { n: XI, t: '你能帮我采 5 个「林菌」吗？苔语林里很多。我会把爷爷的旧剑送给你！', c: [['好，交给我', () => { Q.shroom = 1; toast('新任务：为汐采集 5 个林菌'); }], ['下次吧', () => {}]] }]);
   else if (Q.shroom === 1) {
-    if (P.inv.mush >= 5) say([{ n: XI, t: '哇，是新鲜的林菌！谢谢你！这把「青岚刃」是爷爷年轻时用的，比普通的剑锋利多了。' }], () => { P.inv.mush -= 5; Q.shroom = 2; if (!P.weapons.includes('gale')) P.weapons.push('gale'); P.weapon = 'gale'; toast('获得 青岚刃（已装备）'); audio.sfx('fanfare'); saveGame(); });
+    if (P.inv.mush >= 5) say([{ n: XI, t: '哇，是新鲜的林菌！谢谢你！这把「青岚刃」是爷爷年轻时用的，比普通的剑锋利多了。' }], () => { P.inv.mush -= 5; Q.shroom = 2; if (!P.weapons.includes('gale')) P.weapons.push('gale'); P.weapon = 'gale'; toast('获得 青岚刃（已装备）'); audio.sfx('fanfare'); fn.saveGame(); });
     else say([{ n: XI, t: `还差 ${5 - P.inv.mush} 个林菌。苔语林在村子的西边。` }]);
   } else say([{ n: XI, t: '湖面又能映出天空了。你看，云在动呢。' }]);
 });
 
 // ---------- items / cooking ----------
+Object.assign(fn, { addItem, openCook, openChest }); // called from earlier modules
 function addItem(k, n) { P.inv[k] = (P.inv[k] || 0) + n; toast(`获得 ${ITEMS[k].name} ×${n}`); audio.sfx('pickup'); }
 const FOODS = { goldsoup: { name: '金叶养神汤', heal: 4, stam: 100 } };
 function cookResult(sel) {
@@ -1895,7 +1922,7 @@ function renderCook() {
 }
 $('#cookgo').onclick = () => { const r = cookResult(cookSel); if (!r) return; cookSel.forEach((k) => P.inv[k]--); cookSel = []; P.foods.push(r); audio.sfx('cook'); toast(`做好了「${r.name}」：${r.desc}`); emit(new THREE.Vector3(curFire.x, curFire.y + 1, curFire.z), 30, 0xffd36b, 3, 1, 0.4, -2); renderCook(); };
 $('#cookclr').onclick = () => { cookSel = []; renderCook(); };
-$('#rest').onclick = () => { closePanels(); fadeTo(() => { dayNight.t = 0.27; P.hp = P.maxHp; respawnEnemies(); toast('在篝火旁休息了一夜，体力完全恢复'); saveGame(); }); };
+$('#rest').onclick = () => { closePanels(); fadeTo(() => { dayNight.t = 0.27; P.hp = P.maxHp; respawnEnemies(); toast('在篝火旁休息了一夜，体力完全恢复'); fn.saveGame(); }); };
 function openChest(c) {
   P.crouchT = 0.6; P.yaw = Math.atan2(-(c.x - P.pos.x), -(c.z - P.pos.z));
   c.open = true; Q.opened.push(c.id); audio.sfx('chest'); emit(new THREE.Vector3(c.x, c.y + 1, c.z), 30, 0xffd36b, 4, 0.8, 0.4, -1);
@@ -1905,15 +1932,16 @@ function openChest(c) {
   if (L.weapon) { if (!P.weapons.includes(L.weapon)) P.weapons.push(L.weapon); toast(`获得 ${WEAPONS[L.weapon].name}！在背包中可以装备`); }
   if (L.food) { P.foods.push({ ...FOODS[L.food], desc: foodDesc(FOODS[L.food]) }); toast(`获得 ${FOODS[L.food].name}`); }
   if (L.seed) { P.maxSt += 20; P.st = P.maxSt; toast('获得 天风羽：精力上限提升！'); }
-  saveGame();
+  fn.saveGame();
 }
 
 // ---------- shrine flow ----------
+Object.assign(fn, { enterShrine, openGate, closeGate, checkCombatShrine, completeShrine }); // called from earlier modules
 let savedOutside = null;
 function enterShrine(s) {
   fadeTo(() => {
     savedOutside = new THREE.Vector3(s.x, s.y + 0.6, s.z + 6.5);
-    inShrine = s; s.int.visible = true; P.pos.copy(s.start); P.vel.set(0, 0, 0); P.state = 'ground'; P.yaw = 0; cam.yaw = 0; cam.pitch = 0.25;
+    S.inShrine = s; s.int.visible = true; P.pos.copy(s.start); P.vel.set(0, 0, 0); P.state = 'ground'; P.yaw = 0; cam.yaw = 0; cam.pitch = 0.25;
     sky.visible = clouds.visible = water.visible = grass.visible = false; scene.background = new THREE.Color(0x0b1218); scene.fog.near = 30; scene.fog.far = 140; scene.fog.color.set(0x0b1218);
     audio.mood = 'shrine';
     if (s.ability >= 0 && !P.abil[s.ability]) {
@@ -1935,9 +1963,9 @@ function enterShrine(s) {
   });
 }
 function exitShrine() {
-  if (!inShrine) return; const s = inShrine;
+  if (!S.inShrine) return; const s = S.inShrine;
   fadeTo(() => {
-    s.int.visible = false; inShrine = null; P.pos.copy(savedOutside); P.vel.set(0, 0, 0); P.state = 'ground'; cam.yaw = 0;
+    s.int.visible = false; S.inShrine = null; P.pos.copy(savedOutside); P.vel.set(0, 0, 0); P.state = 'ground'; cam.yaw = 0;
     sky.visible = clouds.visible = water.visible = grass.visible = true; scene.background = null; scene.fog.near = 120; scene.fog.far = 900;
     blocks.slice().forEach(removeBlock); audio.mood = null;
   });
@@ -1952,9 +1980,9 @@ function completeShrine(s) {
   if (pillarGlow[s.id]) pillarGlow[s.id].material.color.set(0xffd36b);
   if (first && s.mini) {
     Q.seals = (Q.seals || 0) + 1;
-    const ch = [['获得一颗新的心（生命上限 +1）', () => { P.maxHp += 4; P.hp = P.maxHp; toast('生命上限提升！'); saveGame(); setTimeout(exitShrine, 600); }], ['获得天风羽（精力上限 +20）', () => { P.maxSt += 20; P.st = P.maxSt; toast('精力上限提升！'); saveGame(); setTimeout(exitShrine, 600); }]];
+    const ch = [['获得一颗新的心（生命上限 +1）', () => { P.maxHp += 4; P.hp = P.maxHp; toast('生命上限提升！'); fn.saveGame(); setTimeout(exitShrine, 600); }], ['获得天风羽（精力上限 +20）', () => { P.maxSt += 20; P.st = P.maxSt; toast('精力上限提升！'); fn.saveGame(); setTimeout(exitShrine, 600); }]];
     if (Q.seals % 4 === 0) say([{ n: '回响', t: `「${s.name}」已完成。四枚回响之印在手甲上共鸣……`, c: ch }]);
-    else { say([{ n: '回响', t: `「${s.name}」已完成。获得回响之印（${Q.seals % 4} / 4）。` }], () => { saveGame(); setTimeout(exitShrine, 400); }); }
+    else { say([{ n: '回响', t: `「${s.name}」已完成。获得回响之印（${Q.seals % 4} / 4）。` }], () => { fn.saveGame(); setTimeout(exitShrine, 400); }); }
   } else if (first) {
     say([{ n: '回响', t: `「${s.name}」已完成。远方的灯标亮起了。`, c: [['获得一颗新的心（生命上限 +1）', () => { P.maxHp += 4; P.hp = P.maxHp; toast('生命上限提升！'); after(); }], ['获得天风羽（精力上限 +20）', () => { P.maxSt += 20; P.st = P.maxSt; toast('精力上限提升！'); after(); }]] }]);
   } else exitShrine();
@@ -1962,12 +1990,13 @@ function completeShrine(s) {
     const n = mainDone();
     if (n === 4 && Q.main < 2) { Q.main = 2; activateAxle(); setTimeout(() => say([{ n: '萤', t: '四处灯标全部亮起了！快看天轴遗址——天风之柱升起来了！' }]), 1400); }
     else toast(`已完成试炼 ${n} / 4`);
-    saveGame(); setTimeout(exitShrine, 600);
+    fn.saveGame(); setTimeout(exitShrine, 600);
   }
 }
 function activateAxle() { AXLE_DRAFT.active = true; AXLE_DRAFT.mesh.visible = true; markers.find((m) => m.type === 'axle').label = '天风之柱'; }
 
 // ---------- UI ----------
+Object.assign(fn, { openMenu }); // called from earlier modules
 const heartSVG = (f) => `<svg viewBox="0 0 24 24"><defs><clipPath id="hc${f}"><rect x="0" y="${24 - 24 * f}" width="24" height="24"/></clipPath></defs><path d="M12 2 L21 11 L12 22 L3 11Z" fill="rgba(0,0,0,.45)" stroke="#f2c66d" stroke-width="1.5"/><path d="M12 2 L21 11 L12 22 L3 11Z" fill="#ff6b5a" clip-path="url(#hc${f})"/><path d="M12 5 L17 11 L12 9Z" fill="rgba(255,255,255,.5)" clip-path="url(#hc${f})"/></svg>`;
 let lastHud = '';
 function renderHUD() { renderHUD1(); renderHUD2(); }
@@ -1984,7 +2013,7 @@ function renderStam() {
   st.firstChild.style.width = (P.st / P.maxSt * 100) + '%'; st.classList.toggle('ex', P.ex);
 }
 function renderHUD2() {
-  $('#cross').classList.toggle('hide', !(P.aim || abilAiming));
+  $('#cross').classList.toggle('hide', !(P.aim || S.abilAiming));
   const wp = WEAPONS[P.weapon];
   $('#weapon').innerHTML = `<b>${wp.name}</b><br>攻击 ${wp.dmg}${P.atkBuff > 0 ? ' <span style="color:#ff8a5c">▲ 火椒之力</span>' : ''}<br>箭 × ${P.arrows}　雾晶 × ${P.inv.cryst}`;
   // abilities
@@ -2010,20 +2039,16 @@ function questTarget() {
   return null;
 }
 function questText() {
-  if (inShrine) return `<b>回响试炼 · ${inShrine.name}</b>找到并触碰回响之核<br><span style="opacity:.7">（暂停菜单中可离开试炼）</span>`;
+  if (S.inShrine) return `<b>回响试炼 · ${S.inShrine.name}</b>找到并触碰回响之核<br><span style="opacity:.7">（暂停菜单中可离开试炼）</span>`;
   const n = mainDone();
   const m = ['<b>醒来</b>和钟楼下的墨衡谈谈', `<b>回响试炼</b>点亮四处灯标（${n}/4）`, '<b>登临天轴</b>乘天风之柱登上天轴之冠，击败蚀心', '<b>天轴回响</b>自由探索苍垣'][Q.main];
   return m + (Q.shroom === 1 ? `<br><br><b>汐的菌菇汤</b>采集林菌（${Math.min(P.inv.mush, 5)}/5）` : '');
 }
-function toast(t) { const d = document.createElement('div'); d.textContent = t; $('#toasts').appendChild(d); setTimeout(() => d.remove(), 3800); while ($('#toasts').children.length > 5) $('#toasts').firstChild.remove(); }
-const dmgEls = [];
-function showDmg(p, n) { const d = document.createElement('div'); d.textContent = n; d.style.cssText = 'position:absolute;font:700 18px sans-serif;color:#fff2c0;pointer-events:none;transition:opacity .6s'; $('#hud').appendChild(d); dmgEls.push({ d, p: p.clone(), t: 0.8 }); }
 function updateDmg(dt) { for (let i = dmgEls.length - 1; i >= 0; i--) { const e = dmgEls[i]; e.t -= dt; e.p.y += dt * 1.5; const s = e.p.clone().project(camera); e.d.style.left = ((s.x + 1) / 2 * VW()) + 'px'; e.d.style.top = ((1 - s.y) / 2 * VH()) + 'px'; e.d.style.opacity = e.t * 2; if (e.t <= 0 || s.z > 1) { e.d.remove(); dmgEls.splice(i, 1); } } }
-function flashHud() { $('#hud').style.boxShadow = 'inset 0 0 120px rgba(255,40,40,.55)'; setTimeout(() => ($('#hud').style.boxShadow = ''), 180); }
 let regionName = '';
 const REGIONS = [[-60, 140, 60, '晨钟村', '钟声停歇的村落'], [0, 0, 40, '天轴遗址', '天与地曾经相连之处'], [170, 115, 95, '镜湖', '倒映天空的湖'], [260, 280, 170, '赤砂原', '风与沙的旷野'], [-280, 0, 160, '苔语林', '古木低语的森林'], [0, -320, 190, '霜脊山', '终年积雪的山脊']];
 function updateRegion() {
-  if (inShrine) return;
+  if (S.inShrine) return;
   let name = null, sub = '';
   if (P.pos.y > 120) { name = P.pos.y > 230 ? '天轴之冠' : '云上浮岛'; sub = '风之上的遗迹'; }
   else for (const [x, z, r, n, s] of REGIONS) if (Math.hypot(P.pos.x - x, P.pos.z - z) < r) { name = n; sub = s; break; }
@@ -2036,16 +2061,16 @@ function updateInteract() {
   for (const it of interactables) { if (it.cond && !it.cond()) continue; const d = it.pos.distanceTo(P.pos); if (d < it.r && d < bd) { bd = d; promptTarget = it; } }
   // pickups
   let pk = null;
-  if (!inShrine) for (const p of pickups) { if (p.taken) continue; const d = Math.abs(p.x - P.pos.x) + Math.abs(p.z - P.pos.z); if (d < 2.2 && Math.abs(p.y - P.pos.y) < 2 && d < bd) { bd = d; pk = p; } }
+  if (!S.inShrine) for (const p of pickups) { if (p.taken) continue; const d = Math.abs(p.x - P.pos.x) + Math.abs(p.z - P.pos.z); if (d < 2.2 && Math.abs(p.y - P.pos.y) < 2 && d < bd) { bd = d; pk = p; } }
   const pr = $('#prompt');
   if ((promptTarget || pk) && P.state !== 'dead') { pr.classList.remove('hide'); pr.innerHTML = `<kbd>${isTouch ? '交' : 'E'}</kbd>` + (pk ? '采集 ' + ITEMS[pk.type].name : promptTarget.label); } else pr.classList.add('hide');
-  if (touchBtns) {
-    touchBtns.use.classList.toggle('hide', !(promptTarget || pk));
-    touchBtns.abil.classList.toggle('hide', !P.abil.some(Boolean));
-    touchBtns.aim.classList.toggle('idle', P.arrows <= 0 && !T.aim);
+  if (S.touchBtns) {
+    S.touchBtns.use.classList.toggle('hide', !(promptTarget || pk));
+    S.touchBtns.abil.classList.toggle('hide', !P.abil.some(Boolean));
+    S.touchBtns.aim.classList.toggle('idle', P.arrows <= 0 && !T.aim);
     const busy = P.state === 'climb' || P.state === 'glide' || P.state === 'swim';
-    touchBtns.attack.classList.toggle('idle', busy && !T.aim);
-    touchBtns.jump.textContent = P.state === 'climb' ? '蹬' : (P.state === 'air' || P.state === 'glide') ? '翔' : P.state === 'swim' ? '游' : '跳';
+    S.touchBtns.attack.classList.toggle('idle', busy && !T.aim);
+    S.touchBtns.jump.textContent = P.state === 'climb' ? '蹬' : (P.state === 'air' || P.state === 'glide') ? '翔' : P.state === 'swim' ? '游' : '跳';
   }
   if (act.interact() && !dlg.open && (P.state === 'ground' || P.state === 'swim')) {
     if (pk) { P.crouchT = 0.45; P.lookAt = new THREE.Vector3(pk.x, pk.y, pk.z); pk.taken = true; pk.t = 300; setPickupVisible(pk, false); addItem(pk.type, 1); emit(new THREE.Vector3(pk.x, pk.y + 0.3, pk.z), 8, 0xffffff, 2, 0.5, 0.3, -1); }
@@ -2056,9 +2081,6 @@ function updatePickups(dt) { for (const p of pickups) if (p.taken) { p.t -= dt; 
 
 // menus
 let menuTab = 'inv';
-const uiOpen = () => !$('#menu').classList.contains('hide') || !$('#cook').classList.contains('hide') || !$('#title').classList.contains('hide') || !$('#story').classList.contains('hide') || !$('#dead').classList.contains('hide');
-function unlockPointer() { if (document.pointerLockElement) document.exitPointerLock(); }
-function closePanels() { $('#menu').classList.add('hide'); $('#cook').classList.add('hide'); }
 document.querySelectorAll('[data-close]').forEach((b) => (b.onclick = closePanels));
 function openMenu(tab) { menuTab = tab; $('#menu').classList.remove('hide'); unlockPointer(); renderMenu(); }
 function renderMenu() {
@@ -2087,17 +2109,17 @@ function renderMenu() {
     ${Q.shroom ? `<div class="${Q.shroom > 1 ? 'done' : ''}"><b>汐的菌菇汤</b><br>为镜湖边的汐采集 5 个林菌。</div>` : ''}
     <div><b>浮岛宝藏</b><br>乘风塔登上浮岛，寻找先民的宝箱（已开启 ${Q.opened.length} / ${chests.length}）。</div></div>`;
   } else {
-    B.innerHTML = `<h2>暂停</h2><div class="row"><button class="btn" id="mres">继续游戏</button><button class="btn" id="msave">保存游戏</button>${inShrine ? '<button class="btn" id="mexit">离开试炼</button>' : ''}<button class="btn" id="mstuck">回到上一个安全点</button>${isTouch ? '<button class="btn" id="mrot">切换横屏</button>' : ''}</div>
+    B.innerHTML = `<h2>暂停</h2><div class="row"><button class="btn" id="mres">继续游戏</button><button class="btn" id="msave">保存游戏</button>${S.inShrine ? '<button class="btn" id="mexit">离开试炼</button>' : ''}<button class="btn" id="mstuck">回到上一个安全点</button>${isTouch ? '<button class="btn" id="mrot">切换横屏</button>' : ''}</div>
     <div class="row">视角灵敏度 <input type="range" id="sens" min="0.0008" max="0.006" step="0.0002" value="${cam.sens}"></div>
     <div class="row">音量 <input type="range" id="vol" min="0" max="1" step="0.05" value="${audio.vol}"></div>
-    <div class="row">画质 <button class="btn ${quality === 'low' ? 'sel' : ''}" data-q="low">流畅</button><button class="btn ${quality === 'high' ? 'sel' : ''}" data-q="high">精美</button></div>
+    <div class="row">画质 <button class="btn ${S.quality === 'low' ? 'sel' : ''}" data-q="low">流畅</button><button class="btn ${S.quality === 'high' ? 'sel' : ''}" data-q="high">精美</button></div>
     <h2 style="margin-top:18px;font-size:22px">操作</h2>${$('#keyhelp').innerHTML}${isTouch ? '<p>触屏：左侧拖动移动，摇杆拖出圈外即冲刺；右侧滑动转视角，双击右侧翻滚；右下大键攻击，周围小键为跳跃、能力、弓，靠近可交互物体时出现「交」键；右上 ☰ 展开背包、地图等。</p>' : ''}`;
-    $('#mres').onclick = closePanels; $('#msave').onclick = () => { saveGame(); toast('已保存'); };
+    $('#mres').onclick = closePanels; $('#msave').onclick = () => { fn.saveGame(); toast('已保存'); };
     if ($('#mexit')) $('#mexit').onclick = () => { closePanels(); exitShrine(); };
     if ($('#mrot')) $('#mrot').onclick = () => { toggleLandscape(); closePanels(); };
-    $('#mstuck').onclick = () => { closePanels(); if (inShrine) P.pos.copy(inShrine.start); else P.pos.copy(P.lastSafe); P.state = 'ground'; P.vel.set(0, 0, 0); };
+    $('#mstuck').onclick = () => { closePanels(); if (S.inShrine) P.pos.copy(S.inShrine.start); else P.pos.copy(P.lastSafe); P.state = 'ground'; P.vel.set(0, 0, 0); };
     $('#sens').oninput = (e) => (cam.sens = +e.target.value); $('#vol').oninput = (e) => audio.setVol(+e.target.value);
-    B.querySelectorAll('[data-q]').forEach((b) => (b.onclick = () => { perf.userSet = true; renderScale = 1; setQuality(b.dataset.q); renderMenu(); }));
+    B.querySelectorAll('[data-q]').forEach((b) => (b.onclick = () => { perf.userSet = true; S.renderScale = 1; fn.setQuality(b.dataset.q); renderMenu(); }));
   }
 }
 let mapImg = null;
@@ -2121,7 +2143,7 @@ function drawMap(cv) {
   }
   for (const i of islands) { const [px, py] = tp(i.x, i.z); x.strokeStyle = 'rgba(255,255,255,.6)'; x.setLineDash([4, 4]); x.beginPath(); x.arc(px, py, i.r / (WH * 2) * S, 0, 7); x.stroke(); x.setLineDash([]); }
   const qt = questTarget(); if (qt) { const [px, py] = tp(qt.x, qt.z); x.fillStyle = '#ffd36b'; x.font = '700 22px sans-serif'; x.strokeText('★', px, py - 10); x.fillText('★', px, py - 10); }
-  const pp = inShrine ? savedOutside : P.pos; const [px, py] = tp(pp.x, pp.z);
+  const pp = S.inShrine ? savedOutside : P.pos; const [px, py] = tp(pp.x, pp.z);
   x.save(); x.translate(px, py); x.rotate(-P.yaw); x.fillStyle = '#ff5a4a'; x.strokeStyle = '#fff'; x.lineWidth = 2; x.beginPath(); x.moveTo(0, -11); x.lineTo(7, 8); x.lineTo(0, 4); x.lineTo(-7, 8); x.closePath(); x.fill(); x.stroke(); x.restore();
 }
 
@@ -2214,7 +2236,6 @@ const audio = (() => {
 })();
 
 // ---------- day / night ----------
-const dayNight = { t: 0.32, len: 600, night: 0 };
 const C = (h) => new THREE.Color(h);
 const SKY_KEYS = [ // t, top, hor, sunCol, light
   [0.0, C(0x070b1c), C(0x1a2340), C(0x000000), 0.18],
@@ -2237,15 +2258,16 @@ function updateDay(dt) {
   sun.position.copy(P.pos).addScaledVector(lightDir, 200); sun.target.position.copy(P.pos);
   sun.intensity = sd.y > 0 ? 2.3 * L : 0.5; sun.color.copy(sd.y > 0 ? skyU.sunCol.value : C(0x9fb4ff)).lerp(C(0xffffff), 0.4);
   hemi.intensity = 0.35 + 0.65 * L; hemi.color.copy(skyU.hor.value).lerp(C(0xffffff), 0.5);
-  if (!inShrine) scene.fog.color.copy(skyU.hor.value);
+  if (!S.inShrine) scene.fog.color.copy(skyU.hor.value);
   waterU.light.value = grassU.light.value = 0.35 + 0.65 * L;
-  if (inShrine) { hemi.intensity = 0.9; sun.intensity = 1.2; hemi.color.set(0x9fdfff); }
+  if (S.inShrine) { hemi.intensity = 0.9; sun.intensity = 1.2; hemi.color.set(0x9fdfff); }
 }
 
 // ---------- save / load ----------
+Object.assign(fn, { saveGame }); // called from earlier modules
 const SAVE_KEY = 'tianzhou_echo_save_v1';
 function saveGame() {
-  try { localStorage.setItem(SAVE_KEY, JSON.stringify({ p: { pos: (inShrine ? savedOutside : P.pos).toArray(), hp: P.hp, maxHp: P.maxHp, maxSt: P.maxSt, inv: P.inv, foods: P.foods, arrows: P.arrows, weapons: P.weapons, weapon: P.weapon, abil: P.abil, sel: P.sel }, q: Q, t: dayNight.t })); } catch (_) {}
+  try { localStorage.setItem(SAVE_KEY, JSON.stringify({ p: { pos: (S.inShrine ? savedOutside : P.pos).toArray(), hp: P.hp, maxHp: P.maxHp, maxSt: P.maxSt, inv: P.inv, foods: P.foods, arrows: P.arrows, weapons: P.weapons, weapon: P.weapon, abil: P.abil, sel: P.sel }, q: Q, t: dayNight.t })); } catch (_) {}
 }
 function loadGame() {
   let d; try { d = JSON.parse(localStorage.getItem(SAVE_KEY)); } catch (_) { return false; }
@@ -2260,14 +2282,14 @@ function loadGame() {
 function hasSave() { try { return !!localStorage.getItem(SAVE_KEY); } catch (_) { return false; } }
 
 // ---------- flow: title, story, death ----------
-let gameOn = false, storyCb = null, storyQ = [];
-function fadeTo(mid) { const f = $('#fade'); f.style.opacity = 1; setTimeout(() => { mid(); setTimeout(() => (f.style.opacity = 0), 150); }, 650); }
+Object.assign(fn, { story, onAnyKey, die }); // called from earlier modules
+let storyCb = null, storyQ = []; S.gameOn = false;
 function story(lines, cb) { storyQ = lines.slice(); storyCb = cb; $('#story').classList.remove('hide'); unlockPointer(); storyNext(); }
 function storyNext() { const l = storyQ.shift(); if (l === undefined) { $('#story').classList.add('hide'); const c = storyCb; storyCb = null; c && c(); return; } const p = $('#story p'); p.style.animation = 'none'; p.offsetHeight; p.style.animation = ''; p.innerText = l; }
 $('#story').addEventListener('click', storyNext);
 function onAnyKey(e) {
   if (!$('#story').classList.contains('hide')) { storyNext(); return; }
-  if (!gameOn) return;
+  if (!S.gameOn) return;
   if (e.code === 'Escape') { if (!$('#menu').classList.contains('hide') || !$('#cook').classList.contains('hide')) closePanels(); return; }
   if (dlg.open) return;
   if (e.code === 'Tab' || e.code === 'KeyI') { if ($('#menu').classList.contains('hide')) openMenu('inv'); else closePanels(); }
@@ -2291,7 +2313,7 @@ $('#brevive').onclick = () => {
   $('#dead').classList.add('hide');
   fadeTo(() => {
     P.hp = P.maxHp; P.st = P.maxSt; P.ex = false; P.state = 'ground'; P.vel.set(0, 0, 0);
-    if (inShrine) P.pos.copy(inShrine.start);
+    if (S.inShrine) P.pos.copy(S.inShrine.start);
     else { const cf = campfires[Q.lastFire ?? 0] || campfires[0]; P.pos.set(cf.x + 2, cf.y, cf.z + 2); if (boss.active) { boss.active = false; boss.g.visible = false; $('#bossbar').classList.add('hide'); audio.mood = null; } }
   });
 };
@@ -2299,7 +2321,7 @@ function startGame(fresh) {
   audio.init();
   if (isTouch && innerWidth < innerHeight) goLandscape();
   $('#title').classList.add('hide');
-  const go = () => { gameOn = true; $('#hud').classList.remove('hide'); cam.yaw = P.yaw; cam.cur.copy(P.pos).add(new THREE.Vector3(0, 4, 8)); toast(isTouch ? '左侧拖动移动（拖出圈外冲刺）· 右侧滑动看四周 · 双击右侧翻滚' : '点击画面锁定鼠标 · WASD 移动'); if (Q.main === 0) setTimeout(() => say([{ n: '萤', t: '咕——你醒啦！我是萤。墨衡爷爷在钟楼下等你，我们去找他吧。' }]), 900); };
+  const go = () => { S.gameOn = true; $('#hud').classList.remove('hide'); cam.yaw = P.yaw; cam.cur.copy(P.pos).add(new THREE.Vector3(0, 4, 8)); toast(isTouch ? '左侧拖动移动（拖出圈外冲刺）· 右侧滑动看四周 · 双击右侧翻滚' : '点击画面锁定鼠标 · WASD 移动'); if (Q.main === 0) setTimeout(() => say([{ n: '萤', t: '咕——你醒啦！我是萤。墨衡爷爷在钟楼下等你，我们去找他吧。' }]), 900); };
   if (fresh) { try { localStorage.removeItem(SAVE_KEY); } catch (_) {} story([
     '很久以前，先民以「天轴」贯通天地。\n浮岛因之悬于云端，风与光在苍垣大地上流转。',
     '直到那一夜——天轴崩裂，碎片坠向四方。\n裂隙中涌出灰紫色的「雾蚀」，草木枯萎，野兽化作游荡的雾傀。',
@@ -2313,28 +2335,27 @@ $('#bkeys').onclick = () => { const t = $('#title .menu'); if ($('#tkeys')) { $(
 if (hasSave()) $('#bcont').classList.remove('hide');
 
 // ---------- quality ----------
-const isTouch = matchMedia('(pointer: coarse)').matches || 'ontouchstart' in window;
-let quality = isTouch ? 'low' : 'high';
-let renderScale = 1;
+Object.assign(fn, { setQuality }); // called from earlier modules
+S.quality = isTouch ? 'low' : 'high';
+S.renderScale = 1;
 function setQuality(q) {
-  quality = q;
-  renderer.setPixelRatio((q === 'low' ? Math.min(devicePixelRatio, 1) : Math.min(devicePixelRatio, 1.5)) * renderScale);
+  S.quality = q;
+  renderer.setPixelRatio((q === 'low' ? Math.min(devicePixelRatio, 1) : Math.min(devicePixelRatio, 1.5)) * S.renderScale);
   sun.castShadow = q !== 'low';
   for (const o of outlineMeshes) o.visible = q !== 'low';
   renderer.setSize(VW(), VH());
-  if (!post) post = makePost(renderer, scene, camera);
-  post.enabled = q !== 'low'; post.setSize(VW(), VH(), renderer.getPixelRatio());
+  if (!S.post) S.post = makePost(renderer, scene, camera);
+  S.post.enabled = q !== 'low'; S.post.setSize(VW(), VH(), renderer.getPixelRatio());
   grass.geometry.instanceCount = q === 'low' ? 14000 : 45000;
   sun.shadow.mapSize.set(q === 'low' ? 1024 : 2048, q === 'low' ? 1024 : 2048);
   { const e = q === 'low' ? 50 : 36; Object.assign(sun.shadow.camera, { left: -e, right: e, top: e, bottom: -e }); sun.shadow.camera.updateProjectionMatrix(); sun.shadow.radius = q === 'low' ? 1 : 3; } if (sun.shadow.map) { sun.shadow.map.dispose(); sun.shadow.map = null; }
-  camera.far = q === 'low' ? 1000 : 2000; if (!inShrine) scene.fog.far = q === 'low' ? 700 : 900; camera.updateProjectionMatrix();
+  camera.far = q === 'low' ? 1000 : 2000; if (!S.inShrine) scene.fog.far = q === 'low' ? 700 : 900; camera.updateProjectionMatrix();
   renderer.shadowMap.type = q === 'low' ? THREE.PCFShadowMap : THREE.PCFSoftShadowMap;
 }
-setQuality(quality);
+setQuality(S.quality);
 
 // ---------- touch controls ----------
-const T = { lx: 0, ly: 0, jump: false, jumpHeld: false, attack: false, roll: false, use: false, sprint: false, abil: false, aim: false, cycle: false };
-let touchBtns = null;
+S.touchBtns = null;
 if (isTouch) {
   $('#hint').textContent = '左侧拖动移动 · 右侧滑动转视角';
   const css = document.createElement('style');
@@ -2359,9 +2380,9 @@ if (isTouch) {
   const TOP = (r) => `right:calc(${r}px + env(safe-area-inset-right));top:calc(10px + env(safe-area-inset-top))`;
   const defs = [['attack', '攻', R(20, 22), '', 'xl act'], ['jump', '跳', R(112, 18), '', 'm act'], ['abil', '能', R(92, 96), '', 'xs act'], ['aim', '弓', R(36, 112), 'toggle', 'xs act'], ['use', '交', R(140, 104), '', 'm ctx'],
     ['more', '☰', TOP(10), '', 'top'], ['menu', '包', TOP(56), '', 'top fan shut'], ['map', '图', TOP(100), '', 'top fan shut'], ['hint', '萤', TOP(144), '', 'top fan shut'], ['rot', '横', TOP(188), '', 'top fan shut'], ['pause', '停', TOP(232), '', 'top fan shut']];
-  touchBtns = {}; let fanOpen = false;
+  S.touchBtns = {}; let fanOpen = false;
   for (const [k, label, pos, mode, size] of defs) {
-    const b = document.createElement('div'); b.className = 'tb ' + (size || ''); b.textContent = label; b.style.cssText = pos; tc.appendChild(b); touchBtns[k] = b;
+    const b = document.createElement('div'); b.className = 'tb ' + (size || ''); b.textContent = label; b.style.cssText = pos; tc.appendChild(b); S.touchBtns[k] = b;
     b.addEventListener('pointerdown', (e) => {
       e.preventDefault(); e.stopPropagation(); audio.init(); b.classList.add('on');
       if (dlg.open) { if (k !== 'menu' && k !== 'map' && k !== 'pause') { const cb = $('#dialog .ch .btn.sel'); if (dlg.cur?.c && dlg.typing >= dlg.full.length && cb) cb.click(); else dlgAdvance(); } return; }
@@ -2372,11 +2393,11 @@ if (isTouch) {
       else if (k === 'more') { fanOpen = !fanOpen; for (const f of tc.querySelectorAll('.fan')) f.classList.toggle('shut', !fanOpen); b.textContent = fanOpen ? '✕' : '☰'; }
       else if (k === 'menu') openMenu('inv'); else if (k === 'map') openMenu('map'); else if (k === 'pause') openMenu('sys'); else if (k === 'hint') owlHint(); else if (k === 'rot') toggleLandscape();
     });
-    if (['menu', 'map', 'hint', 'rot', 'pause'].includes(k)) b.addEventListener('pointerup', () => { fanOpen = false; for (const f of tc.querySelectorAll('.fan')) f.classList.add('shut'); touchBtns.more.textContent = '☰'; });
+    if (['menu', 'map', 'hint', 'rot', 'pause'].includes(k)) b.addEventListener('pointerup', () => { fanOpen = false; for (const f of tc.querySelectorAll('.fan')) f.classList.add('shut'); S.touchBtns.more.textContent = '☰'; });
     const up = () => { if (k !== 'aim') b.classList.remove('on'); if (k === 'jump') T.jumpHeld = false; if (k === 'sprint') T.sprint = false; if (k === 'abil') T.abil = false; };
     b.addEventListener('pointerup', up); b.addEventListener('pointercancel', up); b.addEventListener('pointerleave', up);
   }
-  touchBtns.use.classList.add('hide');
+  S.touchBtns.use.classList.add('hide');
   let joyId = null, joyO = null, lookId = null, lookP = null, joyRun = false, lastTap = 0, tapP = null, tapT = 0;
   tc.addEventListener('pointerdown', (e) => {
     audio.init();
@@ -2393,7 +2414,7 @@ if (isTouch) {
   tc.addEventListener('pointermove', (e) => {
     const [ux, uy] = toUI(e.clientX, e.clientY);
     if (e.pointerId === joyId) { let dx = ux - joyO[0], dy = uy - joyO[1]; const l = Math.hypot(dx, dy), m = 50; if (l > m) { dx *= m / l; dy *= m / l; } T.lx = dx / m; T.ly = dy / m; joy.firstChild.style.transform = `translate(${dx}px,${dy}px)`; const run = l > 78; if (run !== joyRun) { joyRun = run; joy.classList.toggle('run', run); } }
-    else if (e.pointerId === lookId) { mouseDX += (ux - lookP[0]) * 1.7; mouseDY += (uy - lookP[1]) * 1.7; lookP = [ux, uy]; }
+    else if (e.pointerId === lookId) { S.mouseDX += (ux - lookP[0]) * 1.7; S.mouseDY += (uy - lookP[1]) * 1.7; lookP = [ux, uy]; }
   });
   const end = (e) => { if (e.pointerId === joyId) { joyId = null; T.lx = T.ly = 0; joy.style.display = 'none'; joyRun = false; joy.classList.remove('run'); }
     if (e.pointerId === lookId && tapP) { const [ux, uy] = toUI(e.clientX, e.clientY); if (performance.now() - tapT > 250 || Math.hypot(ux - tapP[0], uy - tapP[1]) > 25) lastTap = 0; } if (e.pointerId === lookId) lookId = null; };
@@ -2422,7 +2443,7 @@ function updateBlobs() {
 }
 
 // ---------- animation ----------
-let animT = 0;
+S.animT = 0;
 const SPR = {};
 // critically-damped-ish spring per channel; sub-stepped so it stays stable on slow frames
 function spring(key, target, dt, k = 170, c = 22) {
@@ -2435,7 +2456,7 @@ const GAIT = [['Walk_Loop', 1.6, 1.5], ['Jog_Fwd_Loop', 4.2, 3.7], ['Sprint_Loop
 const UP = new THREE.Vector3(0, 1, 0), _rq = new THREE.Quaternion(), _d = new THREE.Vector3();
 const rootDir = (x, y, z) => _d.set(x, y, z).applyQuaternion(pm.root.getWorldQuaternion(_rq)).clone();
 function animatePlayer(dt) {
-  animT += dt; const r = pm.root; r.position.copy(P.pos);
+  S.animT += dt; const r = pm.root; r.position.copy(P.pos);
   if (P.state === 'climb') { r.position.x += P.climb.nx * (P.climb.kind === 'terrain' ? 0.25 : -0.05); r.position.z += P.climb.nz * (P.climb.kind === 'terrain' ? 0.25 : -0.05); }
   r.rotation.y = P.yaw;
   setSwordModel(P.weapon);
@@ -2467,13 +2488,13 @@ function animatePlayer(dt) {
     if (P.landT > 0) { const k = 1 - P.landT / 0.35; for (const n in T) T[n].w *= k; T.Jump_Land = { w: 1 - k, t: 0.15 + k * 0.45, rate: 30 }; }
   } else if (st === 'air') {
     if (P.vel.y > 1 && P.stateT < 0.5) T.Jump_Start = { w: 1, t: 0.55 + P.stateT * 1.4, rate: 18 };
-    else T.Jump_Loop = { w: 1, t: (animT * 1.0) % 2.5 };
+    else T.Jump_Loop = { w: 1, t: (S.animT * 1.0) % 2.5 };
   } else if (st === 'glide' || st === 'zip') {
-    T.Jump_Loop = { w: 1, t: (animT * 0.6) % 2.5 };
+    T.Jump_Loop = { w: 1, t: (S.animT * 0.6) % 2.5 };
   } else if (st === 'climb') {
     T.Idle_Loop = { w: 1, t: 0.4 }; rate = 14;
   } else if (st === 'swim') {
-    if (sp > 0.6) T.Swim_Fwd_Loop = { w: 1, t: (animT * clamp(sp / 3.4, 0.6, 1.6)) % 1.333 }; else T.Swim_Idle_Loop = { w: 1, t: animT % 3.333 };
+    if (sp > 0.6) T.Swim_Fwd_Loop = { w: 1, t: (S.animT * clamp(sp / 3.4, 0.6, 1.6)) % 1.333 }; else T.Swim_Idle_Loop = { w: 1, t: S.animT % 3.333 };
   } else if (st === 'roll') {
     T.Roll = { w: 1, t: (1 - P.roll / 0.42) * 1.2 + 0.1, rate: 25 };
   } else if (st === 'dead') {
@@ -2490,11 +2511,11 @@ function animatePlayer(dt) {
   }
   if (P.crouchT > 0 && st === 'ground') { const k = 1 - P.crouchT / 0.45; for (const n in T) T[n].w = 0; T.PickUp_Table = { w: 1, t: k * 0.8, rate: 25 }; }
   P.landT = Math.max(0, (P.landT || 0) - dt); P.crouchT = Math.max(0, (P.crouchT || 0) - dt);
-  if (P.aim && st !== 'swim') { for (const n in T) if (st !== 'ground' || n === 'Idle_Loop') T[n].w *= 0.3; T.Spell_Simple_Idle_Loop = { w: 1, t: animT % 2.08 }; }
+  if (P.aim && st !== 'swim') { for (const n in T) if (st !== 'ground' || n === 'Idle_Loop') T[n].w *= 0.3; T.Spell_Simple_Idle_Loop = { w: 1, t: S.animT % 2.08 }; }
   P.pushT = Math.max(0, (P.pushT || 0) - dt);
   if (P.pushT > 0 && st === 'ground' && !atk) { for (const n in T) T[n].w *= 0.15; T.Push_Loop = { w: 1, u: (P.gait || 0) }; }
-  if (P.sit) { for (const n in T) T[n].w = 0; T.Sitting_Idle_Loop = { w: 1, t: animT % 1.66 }; }
-  if (dlg.open && st === 'ground' && gs < 0.5) { T.Idle_Talking_Loop = { w: 1, t: animT % 2.9 }; T.Idle_Loop.w = 0; }
+  if (P.sit) { for (const n in T) T[n].w = 0; T.Sitting_Idle_Loop = { w: 1, t: S.animT % 1.66 }; }
+  if (dlg.open && st === 'ground' && gs < 0.5) { T.Idle_Talking_Loop = { w: 1, t: S.animT % 2.9 }; T.Idle_Loop.w = 0; }
   pm.anim.apply(T, dt, atk ? 30 : rate);
   // --- procedural layer on top of clips ---
   const B = pm.B;
@@ -2514,9 +2535,9 @@ function animatePlayer(dt) {
   if (st === 'glide') {
     for (const sd of [-1, 1]) { const L = sd < 0 ? 'L' : 'R';
       aimBone(B['upper_arm' + L], rootDir(sd * 0.25, 1, 0.05)); aimBone(B['forearm' + L], rootDir(sd * 0.08, 1, 0)); }
-    for (const sd of [-1, 1]) { const L = sd < 0 ? 'L' : 'R'; const sw = Math.sin(animT * 2.4 + (sd > 0 ? Math.PI : 0)) * 0.25;
+    for (const sd of [-1, 1]) { const L = sd < 0 ? 'L' : 'R'; const sw = Math.sin(S.animT * 2.4 + (sd > 0 ? Math.PI : 0)) * 0.25;
       aimBone(B['thigh' + L], rootDir(sd * 0.05, -1, -0.15 - sw), 0.8); aimBone(B['shin' + L], rootDir(0, -1, 0.35 - sw), 0.8); }
-    pm.wing.rotation.x = -0.1 + Math.sin(animT * 1.7) * 0.03;
+    pm.wing.rotation.x = -0.1 + Math.sin(S.animT * 1.7) * 0.03;
   } else if (st === 'zip') {
     aimBone(B.upper_armL, rootDir(-0.1, 1, -0.2)); aimBone(B.forearmL, rootDir(0, 1, -0.2));
   } else if (st === 'climb') {
@@ -2532,7 +2553,7 @@ function animatePlayer(dt) {
     worldRot(B.head, rootDir(1, 0, 0), -0.35);
   }
   // breathing on the chest when idle
-  if (st === 'ground' && gs < 0.5) worldRot(B.spine003, rootDir(1, 0, 0), Math.sin(animT * 1.9) * 0.02);
+  if (st === 'ground' && gs < 0.5) worldRot(B.spine003, rootDir(1, 0, 0), Math.sin(S.animT * 1.9) * 0.02);
   // head: look at the interactable in front of us
   let lookY = 0; const lt = promptTarget ? promptTarget.pos : null;
   if (lt && st === 'ground' && !atk) lookY = clamp(angDiff(P.yaw, Math.atan2(-(lt.x - P.pos.x), -(lt.z - P.pos.z))), -1, 1);
@@ -2543,41 +2564,40 @@ function animatePlayer(dt) {
   // secondary motion: scarf tail & ponytail lag behind body motion (bouncy springs)
   const vy = st === 'climb' ? 0 : P.vel.y;
   const drag = Math.min(sp, 14) * 0.075 + clamp(-vy * 0.03, -0.3, 0.6) + (st === 'glide' ? 0.6 : 0) + leanF;
-  if (pm.tailS) { pm.tailS.rotation.x = -0.3 - spring('scx', drag + Math.sin(animT * 11) * 0.05 * Math.min(1, sp / 6), dt, 45, 5); pm.tailS.rotation.z = spring('scz', clamp(turn * 0.08, -0.6, 0.6) + Math.sin(animT * 3.1) * 0.08, dt, 40, 4); }
+  if (pm.tailS) { pm.tailS.rotation.x = -0.3 - spring('scx', drag + Math.sin(S.animT * 11) * 0.05 * Math.min(1, sp / 6), dt, 45, 5); pm.tailS.rotation.z = spring('scz', clamp(turn * 0.08, -0.6, 0.6) + Math.sin(S.animT * 3.1) * 0.08, dt, 40, 4); }
   if (pm.tail) { pm.tail.rotation.x = 0.4 + spring('tlx', drag * 0.8, dt, 55, 5); pm.tail.rotation.z = spring('tlz', clamp(turn * 0.07, -0.5, 0.5) + bank * 1.5, dt, 45, 4); }
   const inHand = P.atkT > 0 || P.comboT > -2.5;
   if (inHand && pm.sword.parent !== B.handR) swordToHand(pm.sword);
   if (!inHand && pm.sword.parent === B.handR) swordToBack(pm.sword);
-  r.visible = !(P.hurtT > 0.3 && Math.sin(animT * 50) > 0);
+  r.visible = !(P.hurtT > 0.3 && Math.sin(S.animT * 50) > 0);
   // owl
-  const ot = P.pos.clone().add(new THREE.Vector3(Math.cos(P.yaw) * 1.2 + Math.sin(P.yaw) * 0.8, 2.6 + Math.sin(animT * 2) * 0.25, -Math.sin(P.yaw) * 1.2 + Math.cos(P.yaw) * 0.8));
+  const ot = P.pos.clone().add(new THREE.Vector3(Math.cos(P.yaw) * 1.2 + Math.sin(P.yaw) * 0.8, 2.6 + Math.sin(S.animT * 2) * 0.25, -Math.sin(P.yaw) * 1.2 + Math.cos(P.yaw) * 0.8));
   owl.position.lerp(ot, Math.min(1, dt * 3)); if (owl.position.distanceTo(ot) > 30) owl.position.copy(ot);
-  owl.rotation.y = P.yaw; owl.userData.wings[0].rotation.z = Math.sin(animT * 14) * 0.6; owl.userData.wings[1].rotation.z = -Math.sin(animT * 14) * 0.6;
+  owl.rotation.y = P.yaw; owl.userData.wings[0].rotation.z = Math.sin(S.animT * 14) * 0.6; owl.userData.wings[1].rotation.z = -Math.sin(S.animT * 14) * 0.6;
 }
 
 // ---------- main loop ----------
 let last = performance.now(), slowT = 0, saveT = 0, titleT = 0, hudT = 0;
-const perf = { t: 0, n: 0, lowSince: 0, userSet: false };
 function adaptQuality(rawDt) {
   if (perf.userSet) return;
   perf.t += rawDt; perf.n++;
   if (perf.t < 2) return;
   const fps = perf.n / perf.t; perf.t = 0; perf.n = 0;
-  if (fps < 40 && quality === 'high') { setQuality('low'); toast('已自动切换为流畅画质'); }
-  else if (fps < 28 && quality === 'low' && renderScale > 0.6) { renderScale = Math.max(0.6, renderScale - 0.15); setQuality('low'); }
+  if (fps < 40 && S.quality === 'high') { setQuality('low'); toast('已自动切换为流畅画质'); }
+  else if (fps < 28 && S.quality === 'low' && S.renderScale > 0.6) { S.renderScale = Math.max(0.6, S.renderScale - 0.15); setQuality('low'); }
 }
 function frame(now) {
   requestAnimationFrame(frame);
   const rawDt = (now - last) / 1000; let dt = Math.min(0.05, rawDt); last = now;
-  if (gameOn && !uiOpen()) adaptQuality(rawDt);
+  if (S.gameOn && !uiOpen()) adaptQuality(rawDt);
   pollPad();
   const wdt = dt;
-  if (gameOn) {
+  if (S.gameOn) {
     if (!uiOpen()) {
       if (pbt(9)) openMenu('sys'); if (pbt(8)) openMenu('map');
       updateDialog(dt);
       if (!dlg.open && P.state !== 'dead') {
-        if (hitstop > 0) { hitstop -= dt; dt *= 0.15; }
+        if (S.hitstop > 0) { S.hitstop -= dt; dt *= 0.15; }
         updatePlayer(dt); updateAbility(dt); updateInteract();
       }
       if (!dlg.open) { updateEnemies(dt); updateBoss(dt); }
@@ -2612,14 +2632,14 @@ function frame(now) {
     n.look = lerp(n.look || 0, look, Math.min(1, dt * 4)); worldRot(n.h.bones.head, UP, n.look * 0.8);
   }
   if (AXLE_DRAFT.active && Math.random() < 0.5) emit(new THREE.Vector3(AXLE_DRAFT.x + rr(-3, 3), AXLE_DRAFT.y0 + rr(0, 60), AXLE_DRAFT.z + rr(-3, 3)), 1, 0xbaffd8, 2, 1.5, 0.6, -12);
-  if (!inShrine && dayNight.night > 0.5 && Math.random() < 0.3) emit(P.pos.clone().add(new THREE.Vector3(rr(-15, 15), rr(0.5, 3), rr(-15, 15))), 1, 0xd8ff80, 0.4, 3, 0.25, 0);
-  if (gameOn) updateBlobs();
+  if (!S.inShrine && dayNight.night > 0.5 && Math.random() < 0.3) emit(P.pos.clone().add(new THREE.Vector3(rr(-15, 15), rr(0.5, 3), rr(-15, 15))), 1, 0xd8ff80, 0.4, 3, 0.25, 0);
+  if (S.gameOn) updateBlobs();
   updateParticles(dt);
   audio.tick();
   updateReflection();
-  if (post && post.enabled) post.fx({ sunDir: skyU.sunDir.value, fogCol: skyU.hor.value, sunCol: skyU.sunCol.value, fogDen: inShrine ? 0 : 0.0009, fogFall: 0.016, rayK: inShrine ? 0 : 1 });
-  if (post && post.enabled) post.render(camera.position.distanceTo(P.pos), inShrine ? 0.3 : dayNight.night, dt); else renderer.render(scene, camera);
-  pressed.clear(); mbLp = false; clearTouchTaps();
+  if (S.post && S.post.enabled) S.post.fx({ sunDir: skyU.sunDir.value, fogCol: skyU.hor.value, sunCol: skyU.sunCol.value, fogDen: S.inShrine ? 0 : 0.0009, fogFall: 0.016, rayK: S.inShrine ? 0 : 1 });
+  if (S.post && S.post.enabled) S.post.render(camera.position.distanceTo(P.pos), S.inShrine ? 0.3 : dayNight.night, dt); else renderer.render(scene, camera);
+  pressed.clear(); S.mbLp = false; clearTouchTaps();
 }
 // show touch layer when game starts
 const _go = startGame;
@@ -2628,4 +2648,4 @@ if (isTouch) { const obs = new MutationObserver(() => { const tc = $('#tc'); if 
 $('#loading').textContent = '正在准备画面……';
 (renderer.compileAsync ? renderer.compileAsync(scene, camera) : Promise.resolve()).catch(() => {}).finally(() => { $('#loading').textContent = '世界已生成'; });
 requestAnimationFrame(frame);
-window.__game = { T, dayNight, breakables, nearCols, houses, pm, crates, phys, perf, post: () => post, updatePuzzles, interactables, arrowsL: arrows, shootArrow, renderer, setQuality, sim: (n, dt) => { for (let i = 0; i < n; i++) { updatePlayer(dt); updateAbility(dt); pressed.clear(); } },  exitShrine, blocks, updraftsL: updrafts, P, Q, keys, pressed, cam, act, useAbility, openMenu, openCook, campfires, say, dlg,  enemies, SHRINES, enterShrine, completeShrine, boss, CROWN, startGame, terrainH };
+window.__game = { T, dayNight, breakables, nearCols, houses, pm, crates, phys, perf, post: () => S.post, updatePuzzles, interactables, arrowsL: arrows, shootArrow, renderer, setQuality, sim: (n, dt) => { for (let i = 0; i < n; i++) { updatePlayer(dt); updateAbility(dt); pressed.clear(); } },  exitShrine, blocks, updraftsL: updrafts, P, Q, keys, pressed, cam, act, useAbility, openMenu, openCook, campfires, say, dlg,  enemies, SHRINES, enterShrine, completeShrine, boss, CROWN, startGame, terrainH };
