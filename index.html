@@ -1,0 +1,174 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>天轴回响</title>
+<meta name="claude:search" content="《天轴回响》是一款原创的网页 3D 开放世界动作冒险游戏。玩家扮演守钟学徒岚，在苍垣大地与天空浮岛间奔跑、攀爬、滑翔，用织光手甲的光索、星砂构筑和风铃气流解开回响试炼，烹饪料理，与雾傀战斗并最终挑战蚀心。卡通渲染风格，支持键鼠与手柄。">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Noto+Serif+SC:wght@500;700;900&family=Noto+Sans+SC:wght@400;500;700&display=swap" rel="stylesheet">
+<style>
+:root{--gold:#f2c66d;--jade:#7fe0c4;--ink:#f4efe3;--deep:#0d1b22;--panel:rgba(10,22,28,.82);--line:rgba(242,198,109,.45)}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0;height:100%;background:#0d1b22;color:var(--ink);font:16px/1.5 "Noto Sans SC",system-ui,sans-serif;overflow:hidden;user-select:none;-webkit-user-select:none}
+canvas{display:block}
+#c{position:fixed;inset:0;width:100%;height:100%}
+.hide{display:none!important}
+#hud{position:fixed;inset:0;pointer-events:none;text-shadow:0 1px 3px rgba(0,0,0,.7)}
+#hearts{position:absolute;left:22px;top:18px;display:flex;flex-wrap:wrap;gap:3px;max-width:330px}
+#hearts svg{width:26px;height:26px;filter:drop-shadow(0 1px 2px rgba(0,0,0,.6))}
+#energy{position:absolute;left:24px;top:52px;width:150px;height:6px;background:rgba(0,0,0,.45);border-radius:4px;overflow:hidden}
+#energy i{display:block;height:100%;width:100%;background:linear-gradient(90deg,#5fd3ff,#b7f1ff)}
+#quest{position:absolute;right:22px;top:70px;max-width:290px;text-align:right;font-size:14px}
+#quest b{display:block;color:var(--gold);font-family:"Noto Serif SC",serif;font-size:16px}
+#compass{position:absolute;left:50%;top:14px;width:min(520px,70vw);height:34px;transform:translateX(-50%);overflow:hidden;border-bottom:1px solid var(--line);
+ -webkit-mask:linear-gradient(90deg,transparent,#000 15%,#000 85%,transparent);mask:linear-gradient(90deg,transparent,#000 15%,#000 85%,transparent)}
+#compass span{position:absolute;top:4px;transform:translateX(-50%);font-size:13px;white-space:nowrap}
+#compass span.dir{font-family:"Noto Serif SC",serif;color:var(--gold);font-weight:700;font-size:15px}
+#compass span.mk{color:var(--jade);font-size:16px}
+#compass span.mk.q{color:#ffd36b}
+#compass:after{content:"";position:absolute;left:50%;bottom:0;border:6px solid transparent;border-bottom-color:var(--gold);transform:translateX(-50%)}
+#ability{position:absolute;right:22px;bottom:22px;display:flex;gap:8px;align-items:flex-end}
+.ab{width:58px;height:58px;border-radius:12px;background:rgba(10,22,28,.6);border:1px solid rgba(255,255,255,.15);display:grid;place-items:center;font-size:12px;position:relative;opacity:.55}
+.ab.on{opacity:1;border-color:var(--jade);box-shadow:0 0 14px rgba(127,224,196,.4)}
+.ab svg{width:30px;height:30px}
+.ab small{position:absolute;bottom:-18px;left:0;right:0;text-align:center;font-size:11px;white-space:nowrap}
+.ab kbd{position:absolute;top:2px;left:5px;font:10px sans-serif;opacity:.7}
+.ab.lock{display:none}
+#weapon{position:absolute;left:22px;bottom:22px;font-size:14px;line-height:1.4}
+#weapon b{font-family:"Noto Serif SC",serif;color:var(--gold);font-size:16px}
+#stam{position:absolute;width:64px;height:8px;margin-left:-32px;border-radius:5px;background:rgba(0,0,0,.5);overflow:hidden;transition:opacity .3s;border:1px solid rgba(255,255,255,.25)}
+#stam i{display:block;height:100%;background:#8ef0a8}
+#stam.ex i{background:#ff7a5c}
+#cross{position:absolute;left:50%;top:50%;width:26px;height:26px;margin:-13px 0 0 -13px;border:2px solid rgba(255,255,255,.85);border-radius:50%}
+#cross:after{content:"";position:absolute;left:50%;top:50%;width:4px;height:4px;margin:-2px;background:#fff;border-radius:50%}
+#cross.hit{border-color:#7fe0c4}
+#prompt{position:absolute;left:50%;top:62%;transform:translateX(-50%);background:var(--panel);padding:6px 14px;border-radius:20px;border:1px solid var(--line);font-size:15px;white-space:nowrap}
+#prompt kbd{background:var(--gold);color:#222;border-radius:4px;padding:0 6px;margin-right:6px;font:700 13px sans-serif}
+#toasts{position:absolute;left:22px;top:90px;display:flex;flex-direction:column;gap:6px}
+#toasts div{background:var(--panel);padding:5px 12px;border-left:3px solid var(--gold);font-size:14px;animation:tin .3s}
+@keyframes tin{from{transform:translateX(-20px);opacity:0}}
+#region{position:absolute;left:0;right:0;top:24%;text-align:center;font-family:"Noto Serif SC",serif;opacity:0;transition:opacity 1s}
+#region b{display:block;font-size:44px;font-weight:900;letter-spacing:.2em;color:#fff}
+#region small{font-size:15px;color:var(--gold)}
+#region.show{opacity:1}
+#bossbar{position:absolute;left:50%;bottom:90px;width:min(560px,80vw);transform:translateX(-50%);text-align:center;font-family:"Noto Serif SC",serif}
+#bossbar div{height:10px;background:rgba(0,0,0,.6);border:1px solid #c79bff;border-radius:6px;overflow:hidden;margin-top:4px}
+#bossbar i{display:block;height:100%;background:linear-gradient(90deg,#8b3cf0,#e86bff)}
+#hint{position:absolute;left:50%;bottom:20px;transform:translateX(-50%);font-size:13px;opacity:.75;white-space:nowrap}
+#dialog{position:fixed;left:50%;bottom:6%;width:min(760px,92vw);transform:translateX(-50%);background:linear-gradient(180deg,rgba(12,26,32,.93),rgba(8,16,20,.95));border:1px solid var(--line);border-radius:14px;padding:18px 24px 16px;font-size:17px;line-height:1.75;z-index:5}
+#dialog .nm{font-family:"Noto Serif SC",serif;color:var(--gold);font-weight:700;font-size:18px;margin-bottom:4px}
+#dialog .nx{position:absolute;right:16px;bottom:8px;font-size:12px;opacity:.6}
+#dialog .ch{display:flex;flex-direction:column;gap:6px;margin-top:10px}
+button{font:inherit;color:inherit;cursor:pointer}
+.btn{background:rgba(255,255,255,.06);border:1px solid var(--line);border-radius:10px;padding:10px 16px;min-height:44px;text-align:left;transition:.15s}
+.btn:hover,.btn:focus-visible,.btn.sel{background:rgba(242,198,109,.2);outline:none;border-color:var(--gold)}
+.panel{position:fixed;inset:0;background:rgba(6,14,18,.88);z-index:6;display:flex;flex-direction:column;padding:28px max(24px,5vw);overflow:auto}
+.panel h2{font-family:"Noto Serif SC",serif;color:var(--gold);margin:0 0 12px;font-size:30px}
+.tabs{display:flex;gap:8px;margin-bottom:16px;flex-wrap:wrap}
+.tabs button{background:none;border:0;border-bottom:2px solid transparent;padding:8px 12px;font-size:17px;font-family:"Noto Serif SC",serif;opacity:.6}
+.tabs button.on{opacity:1;border-color:var(--gold);color:var(--gold)}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px}
+.item{background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.12);border-radius:12px;padding:10px 12px;text-align:left;min-height:64px}
+.item b{display:block;font-size:15px}.item small{opacity:.75;font-size:13px}
+.item.sel{border-color:var(--jade);background:rgba(127,224,196,.14)}
+.close{position:absolute;right:24px;top:20px;background:none;border:1px solid var(--line);border-radius:50%;width:44px;height:44px;font-size:20px}
+#mapc{max-width:min(78vh,100%);aspect-ratio:1;border-radius:12px;border:1px solid var(--line);image-rendering:auto}
+#title{position:fixed;inset:0;z-index:8;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;
+ background:radial-gradient(ellipse at 50% 30%,rgba(255,214,150,.25),transparent 60%),linear-gradient(180deg,rgba(12,36,52,.55),rgba(8,18,24,.92))}
+#title h1{font-family:"Noto Serif SC",serif;font-weight:900;font-size:clamp(48px,9vw,104px);letter-spacing:.18em;margin:0;line-height:1.05;color:#fff6e0;text-shadow:0 0 30px rgba(242,198,109,.55),0 3px 0 #6b4a1a}
+#title .sub{color:var(--gold);letter-spacing:.5em;font-size:15px;margin:10px 0 34px}
+#title .menu{display:flex;flex-direction:column;gap:10px;width:260px}
+#title .menu .btn{text-align:center;font-size:17px}
+#title .note{position:absolute;bottom:16px;font-size:12px;opacity:.6;padding:0 16px}
+#loading{margin-top:18px;font-size:14px;opacity:.8}
+#story{position:fixed;inset:0;z-index:9;background:#05090b;display:flex;align-items:center;justify-content:center;padding:10vw;font-family:"Noto Serif SC",serif;font-size:clamp(18px,2.4vw,26px);line-height:2;text-align:center;transition:opacity .8s}
+#story p{max-width:760px;margin:0;animation:fadein 1.4s}
+#story small{position:absolute;bottom:30px;font-size:13px;opacity:.5;font-family:"Noto Sans SC"}
+@keyframes fadein{from{opacity:0;transform:translateY(8px)}}
+#fade{position:fixed;inset:0;background:#000;opacity:0;pointer-events:none;transition:opacity .6s;z-index:7}
+#dead{position:fixed;inset:0;z-index:7;background:rgba(40,0,10,.6);display:flex;flex-direction:column;align-items:center;justify-content:center;font-family:"Noto Serif SC",serif}
+#dead h2{font-size:48px;margin:0 0 20px;color:#ffb3a8}
+.keys{display:grid;grid-template-columns:auto 1fr;gap:6px 18px;font-size:15px;max-width:640px}
+.keys kbd{background:rgba(255,255,255,.12);border-radius:5px;padding:1px 8px;font:13px sans-serif;white-space:nowrap}
+.row{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin:8px 0}
+input[type=range]{width:200px;accent-color:var(--gold)}
+#cookpot{display:flex;gap:8px;min-height:60px;margin:10px 0;flex-wrap:wrap}
+#cookpot span{background:rgba(242,198,109,.15);border:1px solid var(--gold);border-radius:10px;padding:8px 12px}
+.qlist div{margin-bottom:14px;padding:12px 14px;background:rgba(255,255,255,.04);border-radius:10px;border-left:3px solid var(--gold)}
+.qlist div.done{opacity:.5;border-color:#888}
+.choice-row{display:flex;gap:10px;flex-wrap:wrap}
+html.rot body{position:fixed;left:0;top:0;width:100vh;height:100vw;transform-origin:0 0;transform:rotate(90deg) translateY(-100%)}
+html.rot #c{width:100vh!important;height:100vw!important}
+@media(max-width:700px){#quest{display:none}#region b{font-size:30px}}
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="hud" class="hide">
+  <div id="hearts"></div>
+  <div id="energy"><i></i></div>
+  <div id="compass"></div>
+  <div id="quest"></div>
+  <div id="toasts"></div>
+  <div id="region"><b></b><small></small></div>
+  <div id="stam"><i></i></div>
+  <div id="cross" class="hide"></div>
+  <div id="prompt" class="hide"></div>
+  <div id="bossbar" class="hide">蚀心 · 天轴之蚀<div><i></i></div></div>
+  <div id="weapon"></div>
+  <div id="ability"></div>
+  <div id="hint">点击画面锁定鼠标 · Tab 背包 · M 地图 · H 萤的提示 · Esc 暂停</div>
+</div>
+<div id="dialog" class="hide"><div class="nm"></div><div class="tx"></div><div class="ch"></div><div class="nx">E / 点击 继续</div></div>
+
+<div id="menu" class="panel hide">
+  <button class="close" data-close>✕</button>
+  <div class="tabs" id="mtabs"></div>
+  <div id="mbody"></div>
+</div>
+<div id="cook" class="panel hide">
+  <button class="close" data-close>✕</button>
+  <h2>篝火烹饪</h2>
+  <div>选择最多 5 种食材放入锅中，然后点「烹饪」。</div>
+  <div id="cookpot"></div>
+  <div class="row"><button class="btn" id="cookgo">烹饪</button><button class="btn" id="cookclr">清空</button><button class="btn" id="rest">在篝火旁休息到早晨</button></div>
+  <div class="grid" id="cookinv"></div>
+</div>
+
+<div id="title">
+  <h1>天轴回响</h1>
+  <div class="sub">ECHOES OF THE SKY AXLE</div>
+  <div class="menu">
+    <button class="btn" id="bnew">开始新旅程</button>
+    <button class="btn hide" id="bcont">继续旅程</button>
+    <button class="btn" id="bkeys">操作说明</button>
+  </div>
+  <div id="loading">正在生成世界……</div>
+  <div class="note">原创作品 · 所有角色、世界与剧情均为本作原创</div>
+</div>
+<div id="story" class="hide"><p></p><small>点击或按任意键继续</small></div>
+<div id="fade"></div>
+<div id="dead" class="hide"><h2>你倒下了</h2><button class="btn" id="brevive">在最近的篝火旁醒来</button></div>
+
+<template id="keyhelp">
+<div class="keys">
+<kbd>W A S D</kbd><span>移动（攀爬时上下左右）</span>
+<kbd>鼠标</kbd><span>转动视角（先点击画面锁定鼠标）</span>
+<kbd>Shift</kbd><span>冲刺（消耗精力）</span>
+<kbd>空格</kbd><span>跳跃；空中再按展开叶翼滑翔；攀爬时奋力上跃</span>
+<kbd>左键</kbd><span>挥剑攻击（连击三段）；举弓时射箭</span>
+<kbd>右键（按住）</kbd><span>举弓瞄准</span>
+<kbd>C</kbd><span>翻滚闪避；攀爬时松手</span>
+<kbd>Q（按住→松开）</kbd><span>瞄准并释放手甲能力</span>
+<kbd>1 / 2 / 3 · 滚轮</kbd><span>切换能力：光索 / 星砂构筑 / 风铃</span>
+<kbd>E</kbd><span>交谈、拾取、开启、进入试炼、烹饪</span>
+<kbd>Tab</kbd><span>背包（吃料理、换武器）</span>
+<kbd>M</kbd><span>地图</span><kbd>H</kbd><span>猫头鹰萤的提示</span><kbd>Esc</kbd><span>暂停 / 设置 / 存档</span>
+<kbd>手柄</kbd><span>左摇杆移动 · 右摇杆视角 · A 跳/滑翔 · X 攻击 · B 冲刺 · Y 交互 · LT 举弓 · RT 射箭 · LB 切换能力 · RB 释放能力 · 十字键↓ 翻滚 · Back 地图 · Start 暂停</span>
+</div>
+</template>
+<script type="importmap">{"imports":{"three":"./three.module.min.js"}}</script>
+<script type="module" src="game.js"></script>
+</body>
+</html>
