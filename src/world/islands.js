@@ -40,13 +40,13 @@ function chest(x, y, z, loot) {
   interactables.push({ pos: new THREE.Vector3(x, y, z), r: 2.2, label: '打开宝箱', cond: () => !c.open, act: () => fn.openChest(c) });
   return c;
 }
-island(-205, 150, 30, 22, { chest: { arrows: 10, cryst: 3 }, cx: 4 });
+island(-205, 150, 30, 22, { chest: { arrows: 10, cryst: 3, weapon: 'reed' }, cx: 4 });
 island(-255, 138, 105, 16, { chest: { weapon: 'frost' }, cx: -3 });
-island(-150, 168, 150, 15, { chest: { seed: 1 } });
+island(-150, 168, 150, 15, { chest: { seed: 1, weapon: 'dawn' } });
 island(-90, 158, 60, 12, { chest: { food: 'goldsoup', cryst: 5 } });
-island(230, 160, -185, 24, { chest: { arrows: 15 }, cz: 5 });
-island(295, 175, -95, 15, { chest: { seed: 1 } });
-island(150, 185, -255, 18, { chest: { cryst: 8, arrows: 5 } });
+island(230, 160, -185, 24, { chest: { arrows: 15, weapon: 'thunder' }, cz: 5 });
+island(295, 175, -95, 15, { chest: { seed: 1, weapon: 'tide' } });
+island(150, 185, -255, 18, { chest: { cryst: 8, arrows: 5, weapon: 'aster' } });
 island(90, 172, -150, 11, {});
 const CROWN = island(0, 252, -64, 42, { grass: 0x9bd36a });
 {

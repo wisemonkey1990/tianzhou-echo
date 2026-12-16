@@ -2,10 +2,13 @@
 //
 // v1 (key tianzhou_echo_save_v1): { p: {pos:[x,y,z], hp, maxHp, maxSt, inv, foods, arrows, weapons, weapon, abil, sel}, q: Q, t }
 // v2 (key tianzhou_echo_save_v2): { v: 2, p, q, t, w: {}, meta: { savedAt, from } }
+//   p also holds gear ({ kind: { dur, fuse } }) and arrowFuse since stage 1; older v2 saves get them filled in.
 //   p and q as in v1. w is world state that later stages persist (built objects, burnt areas, ...).
 //   Every load runs the data through migrate(): older versions are upgraded step by step, then
 //   normalize() fills in anything missing from the defaults, so fields added in a later version never
 //   load as undefined (in v1 a new inventory item read as undefined and counted as NaN).
+
+import { ARROW_FUSE, syncGear } from '../sim/gear.js';
 
 export const SAVE_KEY = 'tianzhou_echo_save_v2';
 export const SAVE_KEY_V1 = 'tianzhou_echo_save_v1';
@@ -41,7 +44,11 @@ export function normalize(d, defaults, known = {}) {
   if (Array.isArray(p.foods)) P.foods = p.foods.filter((f) => isObj(f) && typeof f.name === 'string').map((f) => ({ ...f, heal: num(f.heal, 0, 0, 120), stam: num(f.stam, 0, 0, 1000), atk: num(f.atk, 0, 0, 600) }));
   if (Array.isArray(p.weapons)) { const w = p.weapons.filter((k) => typeof k === 'string' && (!known.weapons || known.weapons.includes(k))); P.weapons = [...new Set([...D.p.weapons, ...w])]; }
   P.weapon = P.weapons.includes(p.weapon) ? p.weapon : P.weapons[0];
-  if (Array.isArray(p.abil)) P.abil = D.p.abil.map((v, i) => p.abil[i] === true);
+  // each owned blade's wear and fused material; a blade missing from gear (older saves) starts as new
+  P.gear = syncGear(P.weapons, isObj(p.gear) ? p.gear : {});
+  P.arrowFuse = ARROW_FUSE.includes(p.arrowFuse) ? p.arrowFuse : null;
+  // abilities added in a later build keep their default when an older save has no entry for them
+  if (Array.isArray(p.abil)) P.abil = D.p.abil.map((v, i) => (typeof p.abil[i] === 'boolean' ? p.abil[i] : v));
   P.sel = P.abil[p.sel] ? p.sel : Math.max(0, P.abil.indexOf(true));
   // quest state: keep known keys with the default's type, plus anything a newer build added
   for (const [k, v] of Object.entries(q)) {

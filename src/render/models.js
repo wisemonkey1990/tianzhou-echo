@@ -1,5 +1,6 @@
 // 天轴回响 — original stylized model library (cel-shaded). All designs original.
 import * as THREE from 'three';
+import { WEAPONS } from '../sim/gear.js';
 
 // ---------- cel shading ----------
 export const gradTex = (() => {
@@ -223,17 +224,35 @@ export function buildHuman(o = {}) {
 }
 
 // ---------- props ----------
-export function buildSword(kind = 'travel') {
-  const g = new THREE.Group();
-  const bladeCol = kind === 'frost' ? 0xcfe9ff : kind === 'gale' ? 0xd6f5ea : 0xe8edf2;
-  const len = kind === 'frost' ? 0.95 : 0.72, wid = kind === 'frost' ? 0.075 : 0.05;
-  const shape = new THREE.Shape(); shape.moveTo(-wid, 0); shape.lineTo(-wid, len * 0.85); shape.lineTo(0, len); shape.lineTo(wid, len * 0.85); shape.lineTo(wid, 0); shape.lineTo(-wid, 0);
-  const bg = new THREE.ExtrudeGeometry(shape, { depth: 0.012, bevelEnabled: true, bevelThickness: 0.006, bevelSize: 0.008, bevelSegments: 2 }); bg.translate(0, 0.06, -0.006);
-  const blade = M(bg, toon(bladeCol, { rim: 0.5 }), true, 0.006); g.add(blade);
-  const fuller = mesh(new THREE.BoxGeometry(0.012, len * 0.7, 0.03), new THREE.MeshBasicMaterial({ color: kind === 'gale' ? 0x6fd8b0 : kind === 'frost' ? 0x8fd0ff : 0xb8c2cc }), false); fuller.position.y = 0.06 + len * 0.4; g.add(fuller);
-  const guard = M(new THREE.CapsuleGeometry(0.018, 0.16, 4, 10).rotateZ(Math.PI / 2), toon(0xd9a441, { rim: 0.4 }), true, 0.006); guard.position.y = 0.05; g.add(guard);
+// a weapon's model comes from its look in sim/gear.js; a fused material sits at the tip
+const FUSE_LOOK = {
+  horn: () => mesh(new THREE.ConeGeometry(0.035, 0.16, 6), toon(0xe8dcc0, { rim: 0.4 }), false),
+  cryst: () => mesh(new THREE.OctahedronGeometry(0.05), toon(0xb48cff, { emissive: 0x402070 }), false),
+  pepper: () => mesh(new THREE.CapsuleGeometry(0.03, 0.08, 3, 6), toon(0xff3b1f, { emissive: 0x501000 }), false),
+  lotus: () => mesh(new THREE.ConeGeometry(0.06, 0.06, 6, 1, true).rotateX(Math.PI), toon(0xf6d6ee, { side: THREE.DoubleSide, emissive: 0x403040 }), false),
+  gold: () => mesh(new THREE.ConeGeometry(0.04, 0.12, 5), toon(0xf2c94c, { emissive: 0x6a5010 }), false),
+};
+export function buildSword(kind = 'travel', fuse = null) {
+  const g = new THREE.Group(), lk = (WEAPONS[kind] || WEAPONS.travel).look;
+  const len = lk.len, wid = lk.wid; let tip = len + 0.06;
+  if (lk.shape === 'blade') {
+    const shape = new THREE.Shape(); shape.moveTo(-wid, 0); shape.lineTo(-wid, len * 0.85); shape.lineTo(0, len); shape.lineTo(wid, len * 0.85); shape.lineTo(wid, 0); shape.lineTo(-wid, 0);
+    const bg = new THREE.ExtrudeGeometry(shape, { depth: 0.012, bevelEnabled: true, bevelThickness: 0.006, bevelSize: 0.008, bevelSegments: 2 }); bg.translate(0, 0.06, -0.006);
+    const blade = M(bg, toon(lk.blade, { rim: 0.5 }), true, 0.006); g.add(blade);
+    const fuller = mesh(new THREE.BoxGeometry(0.012, len * 0.7, 0.03), new THREE.MeshBasicMaterial({ color: lk.fuller }), false); fuller.position.y = 0.06 + len * 0.4; g.add(fuller);
+    const guard = M(new THREE.CapsuleGeometry(0.018, 0.16, 4, 10).rotateZ(Math.PI / 2), toon(0xd9a441, { rim: 0.4 }), true, 0.006); guard.position.y = 0.05; g.add(guard);
+  } else if (lk.shape === 'club') { // a thick stick, wider at the striking end, with a cord binding
+    const club = M(new THREE.CylinderGeometry(wid * 1.4, wid * 0.6, len, 8).translate(0, 0.04 + len / 2, 0), toon(lk.blade, { rim: 0.3 }), true, 0.006); g.add(club);
+    const cord = mesh(new THREE.TorusGeometry(wid * 0.75, 0.01, 4, 10).rotateX(Math.PI / 2), toon(0x6b4a2e), false); cord.position.y = 0.1; g.add(cord);
+    tip = len + 0.08;
+  } else { // hammer: a shaft and a stone head
+    const shaft = M(new THREE.CylinderGeometry(0.02, 0.022, len, 8).translate(0, 0.04 + len / 2, 0), toon(0x6b4a2e), true, 0.006); g.add(shaft);
+    const head = M(new THREE.BoxGeometry(0.26, 0.16, 0.16), toon(lk.blade, { rim: 0.3 }), true, 0.008); head.position.y = 0.04 + len; g.add(head);
+    tip = len + 0.16;
+  }
   const grip = M(new THREE.CylinderGeometry(0.018, 0.02, 0.12, 10), toon(0x5b3a24), true, 0.006); grip.position.y = -0.02; g.add(grip);
   const pommel = M(new THREE.SphereGeometry(0.026, 12, 10), toon(0xd9a441), true, 0.006); pommel.position.y = -0.09; g.add(pommel);
+  if (fuse && FUSE_LOOK[fuse]) { const f = FUSE_LOOK[fuse](); f.position.y = tip; g.add(f); }
   return g;
 }
 export function buildBow() {

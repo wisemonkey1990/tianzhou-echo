@@ -4,8 +4,8 @@ import * as THREE from 'three';
 // ---------- shared state ----------
 const P = {
   pos: new THREE.Vector3(-60, 0, 128), vel: new THREE.Vector3(), yaw: Math.PI, state: 'ground', hp: 12, maxHp: 12, st: 100, maxSt: 100, ex: false, en: 100,
-  inv: { apple: 3, mush: 0, gold: 0, pepper: 0, lotus: 0, cryst: 0, horn: 0 }, foods: [], arrows: 10, weapons: ['travel'], weapon: 'travel',
-  abil: [false, false, false], sel: 0, inv0: 0, atkT: 0, combo: 0, comboT: 0, aim: false, bowCd: 0, climbT: 0, climb: null, zip: null, roll: 0, rollDir: new THREE.Vector3(),
+  inv: { apple: 3, mush: 0, gold: 0, pepper: 0, lotus: 0, cryst: 0, horn: 0 }, foods: [], arrows: 10, weapons: ['travel'], weapon: 'travel', gear: { travel: { dur: 0, fuse: null } }, arrowFuse: null,
+  abil: [false, false, false, false], sel: 0, inv0: 0, atkT: 0, combo: 0, comboT: 0, aim: false, bowCd: 0, climbT: 0, climb: null, zip: null, roll: 0, rollDir: new THREE.Vector3(),
   lastSafe: new THREE.Vector3(-60, 0, 128), safeT: 0, atkBuff: 0, hurtT: 0, stDelay: 0, fallStart: 0, airT: 0, anim: 0,
 };
 const RAD = 0.42, HEIGHT = 1.75;

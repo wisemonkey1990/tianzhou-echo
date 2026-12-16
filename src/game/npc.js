@@ -87,7 +87,7 @@ makeNPC(AP, -44, 134, { coat: 0xb5733b, coat2: 0x8a5228, hair: 0x2a2220, hairSty
 makeNPC(XI, 114, 79, { coat: 0xf2efe6, coat2: 0xdcd6c6, dress: 0x3f8fb0, hair: 0x1f2a3a, hairStyle: 'long', accent: 0xff8a7a, height: 1.6, eye: 0x2a5a9a }, () => {
   if (Q.shroom === 0) say([{ n: XI, t: '你好呀，旅人。我在镜湖边等爷爷回来，想给他煮一锅菌菇汤……可是林子里到处都是雾傀。' }, { n: XI, t: '你能帮我采 5 个「林菌」吗？苔语林里很多。我会把爷爷的旧剑送给你！', c: [['好，交给我', () => { Q.shroom = 1; toast('新任务：为汐采集 5 个林菌'); }], ['下次吧', () => {}]] }]);
   else if (Q.shroom === 1) {
-    if (P.inv.mush >= 5) say([{ n: XI, t: '哇，是新鲜的林菌！谢谢你！这把「青岚刃」是爷爷年轻时用的，比普通的剑锋利多了。' }], () => { P.inv.mush -= 5; Q.shroom = 2; if (!P.weapons.includes('gale')) P.weapons.push('gale'); P.weapon = 'gale'; toast('获得 青岚刃（已装备）'); audio.sfx('fanfare'); fn.saveGame(); });
+    if (P.inv.mush >= 5) say([{ n: XI, t: '哇，是新鲜的林菌！谢谢你！这把「青岚刃」是爷爷年轻时用的，比普通的剑锋利多了。' }], () => { P.inv.mush -= 5; Q.shroom = 2; fn.giveWeapon('gale'); P.weapon = 'gale'; toast('获得 青岚刃（已装备）'); audio.sfx('fanfare'); fn.saveGame(); });
     else say([{ n: XI, t: `还差 ${5 - P.inv.mush} 个林菌。苔语林在村子的西边。` }]);
   } else say([{ n: XI, t: '湖面又能映出天空了。你看，云在动呢。' }]);
 });

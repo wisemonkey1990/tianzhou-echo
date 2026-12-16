@@ -12,6 +12,7 @@ import { CROWN, chests, islands } from '../world/islands.js';
 import { MAIN_SHRINES, SHRINES, mainDone } from '../world/shrines.js';
 import { ITEMS, pickups, setPickupVisible } from '../world/pickups.js';
 import { WEAPONS } from '../player/player.js';
+import { ARROW_FUSE, FUSE, fuse, maxDur, unbreakable, weaponDmg } from '../sim/gear.js';
 import { act } from '../player/input.js';
 import { cam } from '../player/camera.js';
 import { ABIL, selAbil } from '../combat/abilities.js';
@@ -37,10 +38,13 @@ function renderStam() {
 }
 function renderHUD2() {
   $('#cross').classList.toggle('hide', !(P.aim || S.abilAiming));
-  const wp = WEAPONS[P.weapon];
-  $('#weapon').innerHTML = `<b>${wp.name}</b><br>攻击 ${wp.dmg}${P.atkBuff > 0 ? ' <span style="color:#ff8a5c">▲ 火椒之力</span>' : ''}<br>箭 × ${P.arrows}　雾晶 × ${P.inv.cryst}`;
+  const wp = WEAPONS[P.weapon], g = P.gear[P.weapon], af = P.arrowFuse;
+  const wh = `${P.weapon}|${g?.dur}|${g?.fuse}|${P.atkBuff > 0}|${P.arrows}|${P.inv.cryst}|${af}|${af ? P.inv[af] : 0}`;
+  if ($('#weapon')._h !== wh) { $('#weapon')._h = wh;
+    const low = !unbreakable(P.weapon) && g && g.dur <= maxDur(P.weapon, g) * 0.2;
+    $('#weapon').innerHTML = `<b>${wp.name}${g?.fuse ? ` + ${FUSE[g.fuse].name}` : ''}</b><br>攻击 ${weaponDmg(P.weapon, g)}　${unbreakable(P.weapon) ? '耐久 ∞' : `<span style="${low ? 'color:#ff8a5c' : ''}">耐久 ${g?.dur ?? 0}/${maxDur(P.weapon, g)}</span>`}${P.atkBuff > 0 ? ' <span style="color:#ff8a5c">▲ 火椒之力</span>' : ''}<br>箭 × ${P.arrows}${af ? `（${FUSE[af].name}箭 ×${P.inv[af] || 0}）` : ''}　雾晶 × ${P.inv.cryst}`; }
   // abilities
-  const icons = ['<svg viewBox="0 0 24 24" fill="none" stroke="#9ff0ff" stroke-width="2"><path d="M4 20 L18 6"/><circle cx="19" cy="5" r="2.5"/><path d="M4 20 l3-1 -2-2z" fill="#9ff0ff"/></svg>', '<svg viewBox="0 0 24 24" fill="none" stroke="#9ff0ff" stroke-width="2"><path d="M3 15 L12 19 L21 15 L12 11Z"/><path d="M3 15 v-4 L12 7 L21 11 v4"/></svg>', '<svg viewBox="0 0 24 24" fill="none" stroke="#baffd8" stroke-width="2"><path d="M6 20 C4 14 10 12 8 6"/><path d="M12 21 C10 15 16 12 14 4"/><path d="M18 20 C16 14 20 12 19 8"/></svg>'];
+  const icons = ['<svg viewBox="0 0 24 24" fill="none" stroke="#9ff0ff" stroke-width="2"><path d="M4 20 L18 6"/><circle cx="19" cy="5" r="2.5"/><path d="M4 20 l3-1 -2-2z" fill="#9ff0ff"/></svg>', '<svg viewBox="0 0 24 24" fill="none" stroke="#9ff0ff" stroke-width="2"><path d="M3 15 L12 19 L21 15 L12 11Z"/><path d="M3 15 v-4 L12 7 L21 11 v4"/></svg>', '<svg viewBox="0 0 24 24" fill="none" stroke="#baffd8" stroke-width="2"><path d="M6 20 C4 14 10 12 8 6"/><path d="M12 21 C10 15 16 12 14 4"/><path d="M18 20 C16 14 20 12 19 8"/></svg>', '<svg viewBox="0 0 24 24" fill="none" stroke="#baffd8" stroke-width="2"><rect x="3" y="13" width="10" height="5" rx="1"/><rect x="11" y="6" width="10" height="5" rx="1"/><circle cx="12" cy="12" r="1.6" fill="#baffd8"/></svg>'];
   const ak = P.abil.map((a) => +a).join('') + P.sel;
   if ($('#ability').dataset.k !== ak) { $('#ability').dataset.k = ak; $('#ability').innerHTML = ABIL.map((a, i) => `<div class="ab ${P.sel === i ? 'on' : ''} ${P.abil[i] ? '' : 'lock'}" data-i="${i}"><kbd>${i + 1}</kbd>${icons[i]}<small>${a.name}</small></div>`).join(''); $('#ability').querySelectorAll('.ab').forEach((d) => d.addEventListener('pointerdown', (e) => { e.stopPropagation(); selAbil(+d.dataset.i); })); }
   // compass
@@ -114,11 +118,20 @@ function renderMenu() {
   if (menuTab === 'inv') {
     B.innerHTML = `<h2>料理</h2><div class="grid" id="fl">${P.foods.length ? P.foods.map((f, i) => `<button class="item" data-i="${i}"><b>${f.name}</b><small>${f.desc}</small></button>`).join('') : '<div style="opacity:.6">还没有料理。在篝火旁按 E 烹饪。</div>'}</div>
     <h2 style="margin-top:22px">食材与素材</h2><div class="grid" id="il">${Object.keys(P.inv).filter((k) => P.inv[k] > 0).map((k) => `<button class="item" data-k="${k}"><b>${ITEMS[k].name} ×${P.inv[k]}</b><small>${ITEMS[k].desc}${ITEMS[k].food ? '（点击生吃）' : ''}</small></button>`).join('') || '<div style="opacity:.6">空空如也</div>'}</div>
-    <h2 style="margin-top:22px">武器</h2><div class="grid" id="wl">${P.weapons.map((w) => `<button class="item ${w === P.weapon ? 'sel' : ''}" data-w="${w}"><b>${WEAPONS[w].name}</b><small>攻击 ${WEAPONS[w].dmg} · ${WEAPONS[w].spd < 1 ? '沉重' : WEAPONS[w].spd > 1 ? '轻快' : '均衡'}${w === P.weapon ? ' · 已装备' : ''}</small></button>`).join('')}</div>
+    <h2 style="margin-top:22px">武器</h2><div class="grid" id="wl">${P.weapons.map((w) => { const g = P.gear[w]; return `<button class="item ${w === P.weapon ? 'sel' : ''}" data-w="${w}"><b>${WEAPONS[w].name}${g?.fuse ? ` + ${FUSE[g.fuse].name}` : ''}</b><small>攻击 ${weaponDmg(w, g)} · ${WEAPONS[w].spd < 1 ? '沉重' : WEAPONS[w].spd > 1 ? '轻快' : '均衡'} · ${unbreakable(w) ? '不会损坏' : `耐久 ${g?.dur ?? 0}/${maxDur(w, g)}`}${w === P.weapon ? ' · 已装备' : ''}<br>${WEAPONS[w].desc}</small></button>`; }).join('')}</div>
+    <h2 style="margin-top:22px">熔铸：把素材装到 ${WEAPONS[P.weapon].name} 上</h2><div class="grid" id="fz">${P.gear[P.weapon]?.fuse ? `<button class="item" data-un="1"><b>拆下 ${FUSE[P.gear[P.weapon].fuse].name}</b><small>素材会损坏，换别的素材前要先拆下</small></button>` : Object.keys(FUSE).filter((k) => P.inv[k] > 0).map((k) => `<button class="item" data-f="${k}"><b>${FUSE[k].name} ×${P.inv[k]}</b><small>攻击 +${FUSE[k].dmg}${FUSE[k].dur && !unbreakable(P.weapon) ? ` · 耐久 +${FUSE[k].dur}` : ''} · ${FUSE[k].tip}</small></button>`).join('') || '<div style="opacity:.6">没有能熔铸的素材。雾傀角、雾晶、赤焰椒、霜莲、金叶草都可以。</div>'}</div>
+    <h2 style="margin-top:22px">箭头素材（瞄准时按 X 切换）</h2><div class="grid" id="af">${[null, ...ARROW_FUSE].map((k) => `<button class="item ${P.arrowFuse === k ? 'sel' : ''}" data-a="${k || ''}"><b>${k ? `${FUSE[k].name}箭 ×${P.inv[k] || 0}` : '普通箭'}</b><small>${k ? `每支箭用掉一个${FUSE[k].name}，${FUSE[k].tip}` : '不用素材'}</small></button>`).join('')}</div>
     <div style="margin-top:16px;opacity:.75">生命 ${P.hp / 4} / ${P.maxHp / 4} 心 · 精力上限 ${P.maxSt}</div>`;
     B.querySelectorAll('#fl .item').forEach((b) => (b.onclick = () => { eatFood(+b.dataset.i); renderMenu(); }));
     B.querySelectorAll('#il .item').forEach((b) => (b.onclick = () => { eatRaw(b.dataset.k); renderMenu(); }));
     B.querySelectorAll('#wl .item').forEach((b) => (b.onclick = () => { P.weapon = b.dataset.w; audio.sfx('tick'); renderMenu(); }));
+    B.querySelectorAll('#fz .item').forEach((b) => (b.onclick = () => {
+      const w = P.weapon, g = P.gear[w];
+      if (b.dataset.un) { g.fuse = null; g.dur = Math.min(g.dur, maxDur(w, g)); audio.sfx('tick'); }
+      else { const k = b.dataset.f, out = fuse(w, g, k); if (!out || !(P.inv[k] > 0)) return; P.inv[k]--; P.gear[w] = out; audio.sfx('chest'); toast(`${FUSE[k].name}熔铸到了${WEAPONS[w].name}上`); }
+      renderMenu();
+    }));
+    B.querySelectorAll('#af .item').forEach((b) => (b.onclick = () => { P.arrowFuse = b.dataset.a || null; audio.sfx('tick'); renderMenu(); }));
   } else if (menuTab === 'map') {
     B.innerHTML = '<canvas id="mapc" width="720" height="720"></canvas><div style="margin-top:8px;opacity:.7;font-size:14px">◇ 未完成的试炼　◆ 已完成　▲ 风塔 / 遗迹　🔥 篝火　★ 当前目标</div>';
     drawMap($('#mapc'));

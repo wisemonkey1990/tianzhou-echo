@@ -10,6 +10,7 @@ import { groundAt, inFoot, nearCols, pushOut } from '../world/colliders.js';
 import { houses } from '../world/structures.js';
 import { updrafts } from '../world/updrafts.js';
 import { WEAPONS } from './player.js';
+import { weaponDmg } from '../sim/gear.js';
 import { act, down, pad } from './input.js';
 import { cam } from './camera.js';
 
@@ -59,9 +60,10 @@ function updatePlayer(dt) {
   const tryAttack = act.attack() && !P.aim && !S.abilAiming && P.atkT <= 0 && (P.state === 'ground' || P.state === 'air');
   if (tryAttack) { const wpn = WEAPONS[P.weapon]; P.combo = P.comboT > 0 ? (P.combo + 1) % 3 : 0; P.atkT = 0.42 / wpn.spd; P.atkHit = false; P.comboT = 0.75; audio.sfx('swing'); }
   P.comboT -= dt;
-  if (P.atkT > 0) { P.atkT -= dt; const wpn = WEAPONS[P.weapon]; if (!P.atkHit && P.atkT < 0.3 / wpn.spd) { P.atkHit = true; fn.meleeHit(wpn.dmg * (P.combo === 2 ? 1.6 : 1) * (P.atkBuff > 0 ? 1.5 : 1)); } }
+  if (P.atkT > 0) { P.atkT -= dt; const wpn = WEAPONS[P.weapon]; if (!P.atkHit && P.atkT < 0.3 / wpn.spd) { P.atkHit = true; fn.meleeHit(weaponDmg(P.weapon, P.gear[P.weapon]) * (P.combo === 2 ? 1.6 : 1) * (P.atkBuff > 0 ? 1.5 : 1)); } }
   // bow
   P.bowCd -= dt;
+  if (P.aim && act.arrowCycle()) fn.cycleArrowFuse();
   if (P.aim && act.shoot() && P.bowCd <= 0) { if (P.arrows > 0) { fn.shootArrow(); P.bowCd = 0.45; } else toast('没有箭了'); }
 
   const st = P.state;

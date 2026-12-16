@@ -6,6 +6,8 @@ An original open-world adventure game that runs in the browser, built with Three
 - An open world you can explore by climbing, gliding, swimming and rolling, with abilities you unlock (织光手甲).
 - Trial shrines, enemies, a bow, a village with houses you can enter, and objects you can break.
 - Elements: fire spreads through wood and dry grass and its heat rises as an updraft you can glide on; ice freezes foes (a hit shatters the ice for double damage); a gust shoves loose crates and fans flames.
+- 13 weapons that wear down and break (the starter blade never does), dropped by foes and found in sky-island chests. Fuse a material onto a blade (雾傀角, 雾晶, 赤焰椒, 霜莲, 金叶草) for damage, toughness or an element, or onto arrows for fire, ice, shock and wind shots.
+- 缀合: grab loose planks, logs and crates with the gauntlet, move and turn them in the air, and bond them together to build bridges and steps.
 - A day and night cycle, water reflections, post effects, and cel-shaded rendering.
 - Touch controls for phones, including landscape mode.
 
@@ -40,10 +42,12 @@ index.html            page, HUD and menus (markup + CSS)
 src/main.js           entry: imports every module in world-building order, runs the main loop
 src/core/             util (seeded random, noise, S shared state, fn late-bound calls),
                       renderer, state (player/quest/day state), hud, particles, audio
-src/sim/              pure game rules with no three.js or DOM (elements), unit tested in Node
+src/sim/              pure game rules with no three.js or DOM (elements; gear: weapons, wear,
+                      fusing), unit tested in Node
 src/world/            terrain, sky, water, grass, colliders, things (registry of every physical
                       object), vegetation, structures (houses), breakables, points of interest,
-                      updrafts, sky islands, shrines, props, physics, elemental (element runtime)
+                      updrafts, sky islands, shrines, props, physics, elemental (element runtime),
+                      timber (loose planks and logs for 缀合)
 src/player/           player, input, camera, locomotion, animation
 src/combat/           enemies, arrows, abilities (织光手甲), boss 蚀心
 src/game/             NPCs, items & cooking, shrine flow, day/night, save (v2 format, migrates

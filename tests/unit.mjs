@@ -1,6 +1,7 @@
 // Unit tests for the pure game logic (no browser, no dependencies): element rules and the save format.
 // Usage: node tests/unit.mjs
 import { EL, IGNITE_DELAY, MATS, clearElem, conducts, elemActive, fireReach, hitElem, newElem, stepElem } from '../src/sim/elements.js';
+import { ARROW_FUSE, FUSE, WEAPONS, WEAPON_DROPS, fuse, gainWeapon, loseWeapon, maxDur, newGear, syncGear, unbreakable, wear, weaponDmg, weaponEl } from '../src/sim/gear.js';
 import { SAVE_KEY, SAVE_KEY_V1, SAVE_VERSION, migrate, normalize, packSave, readSave, versionOf } from '../src/game/save-format.js';
 
 let failed = 0, n = 0;
@@ -67,11 +68,11 @@ const run = (s, m, secs, env = {}, dt = 1 / 30) => { const ev = []; for (let t =
 
 // ---------- save format ----------
 const DEF = {
-  p: { pos: [-60, 8, 128], hp: 12, maxHp: 12, maxSt: 100, inv: { apple: 3, mush: 0, gold: 0, pepper: 0, lotus: 0, cryst: 0, horn: 0 }, foods: [], arrows: 10, weapons: ['travel'], weapon: 'travel', abil: [false, false, false], sel: 0 },
+  p: { pos: [-60, 8, 128], hp: 12, maxHp: 12, maxSt: 100, inv: { apple: 3, mush: 0, gold: 0, pepper: 0, lotus: 0, cryst: 0, horn: 0 }, foods: [], arrows: 10, weapons: ['travel'], weapon: 'travel', gear: { travel: { dur: 0, fuse: null } }, arrowFuse: null, abil: [false, false, false, false], sel: 0 },
   q: { main: 0, shrines: [false, false, false, false], shroom: 0, opened: [], intro: 0, bossIntro: 0, seeds: 0, visited: {} },
   t: 0.32,
 };
-const KNOWN = { items: Object.keys(DEF.p.inv).concat('newthing'), weapons: ['travel', 'gale', 'frost'] };
+const KNOWN = { items: Object.keys(DEF.p.inv).concat('newthing'), weapons: Object.keys(WEAPONS) };
 // a save as the v1 game wrote it
 const V1 = {
   p: { pos: [12.5, 30.25, -88], hp: 9, maxHp: 16, maxSt: 120, inv: { apple: 5, mush: 2, gold: 1, pepper: 0, lotus: 0, cryst: 4, horn: 1 }, foods: [{ name: '烤红果', heal: 4, stam: 0, atk: 0, desc: '恢复 1 颗心' }], arrows: 7, weapons: ['travel', 'gale'], weapon: 'gale', abil: [true, true, false], sel: 1 },
@@ -89,7 +90,9 @@ const V1 = {
   eq('v1 → v2 keeps inventory', m.p.inv.cryst, 4);
   eq('v1 → v2 adds no item the fresh game lacks', m.p.inv.newthing, undefined);
   eq('v1 → v2 keeps weapons and choice', [m.p.weapons, m.p.weapon], [['travel', 'gale'], 'gale']);
-  eq('v1 → v2 keeps abilities', [m.p.abil, m.p.sel], [[true, true, false], 1]);
+  eq('v1 → v2 keeps abilities, new ones default', [m.p.abil, m.p.sel], [[true, true, false, false], 1]);
+  eq('v1 → v2 gives owned blades new gear', m.p.gear, { travel: { dur: 0, fuse: null }, gale: { dur: WEAPONS.gale.dur, fuse: null } });
+  eq('v1 → v2 arrows start plain', m.p.arrowFuse, null);
   eq('v1 → v2 keeps foods', m.p.foods[0].name, '烤红果');
   eq('v1 → v2 keeps all shrine flags (more than the default 4)', m.q.shrines, V1.q.shrines);
   eq('v1 → v2 keeps quest extras', [m.q.main, m.q.lastFire, m.q.seals, m.q.opened, m.q.visited], [1, 2, 1, [0, 3], { 晨钟村: 1 }]);
@@ -112,7 +115,8 @@ const V1 = {
   eq('arrows clamped', m.p.arrows, 0);
   eq('inventory cleaned', [m.p.inv.apple, m.p.inv.mush, m.p.inv.bogus], [0, 3, undefined]);
   eq('unknown weapons dropped', [m.p.weapons, m.p.weapon], [['travel'], 'travel']);
-  eq('abilities only true when true', m.p.abil, [false, true, false]);
+  eq('gear only for owned blades', Object.keys(m.p.gear), ['travel']);
+  eq('abilities only true when true', m.p.abil, [false, true, false, false]);
   eq('sel moves to an unlocked ability', m.p.sel, 1);
   eq('bad quest values fall back', [m.q.main, m.q.shrines, m.q.opened], [0, DEF.q.shrines, [1]]);
   eq('time clamped', m.t, 1);
@@ -135,6 +139,51 @@ const V1 = {
   const r3 = readSave(mem({ [SAVE_KEY]: '{broken', [SAVE_KEY_V1]: JSON.stringify(V1) }), DEF, KNOWN);
   check('readSave falls back to v1 when v2 is damaged', r3 && r3.key === SAVE_KEY_V1);
   eq('readSave with nothing stored', readSave(mem({}), DEF, KNOWN), null);
+}
+
+// ---------- weapons, wear, fusing ----------
+{
+  check('12+ weapons', Object.keys(WEAPONS).length >= 12, Object.keys(WEAPONS).length);
+  check('every weapon has name, damage, speed, look', Object.values(WEAPONS).every((w) => w.name && w.dmg > 0 && w.spd > 0 && w.look && ['blade', 'club', 'hammer'].includes(w.look.shape)));
+  check('only the starter blade never breaks', Object.keys(WEAPONS).filter(unbreakable).join() === 'travel');
+  check('drops name real weapons', Object.values(WEAPON_DROPS).flat().every(([k]) => WEAPONS[k]));
+  check('arrow materials carry an element', ARROW_FUSE.length >= 3 && ARROW_FUSE.every((k) => FUSE[k].el));
+  const g = newGear('reed');
+  eq('new gear is at full durability', g, { dur: WEAPONS.reed.dur, fuse: null });
+  let r = 'ok', hits = 0, warned = false;
+  while (r !== 'broke' && hits < 100) { r = wear('reed', g); hits++; if (r === 'low') warned = true; }
+  eq('a blade breaks after its durability in hits', hits, WEAPONS.reed.dur);
+  check('it warns once before breaking', warned);
+  eq('the starter blade never wears', wear('travel', newGear('travel')), 'none');
+  const f = fuse('reed', newGear('reed'), 'horn');
+  eq('fusing adds damage', weaponDmg('reed', f), WEAPONS.reed.dmg + FUSE.horn.dmg);
+  eq('fusing adds toughness', [f.dur, maxDur('reed', f)], [WEAPONS.reed.dur + FUSE.horn.dur, WEAPONS.reed.dur + FUSE.horn.dur]);
+  eq('a blade takes one material', fuse('reed', f, 'cryst'), null);
+  eq('unknown material refused', fuse('reed', newGear('reed'), 'apple'), null);
+  eq('fused element wins over the blade\'s own', weaponEl('ember', fuse('ember', newGear('ember'), 'lotus')), 'ice');
+  eq('blade keeps its own element', weaponEl('ember', newGear('ember')), 'fire');
+  eq('a plain blade has no element', weaponEl('reed', newGear('reed')), null);
+  const fz = fuse('travel', newGear('travel'), 'pepper');
+  check('the starter blade can be fused and stays unbreakable', fz && fz.fuse === 'pepper' && wear('travel', fz) === 'none');
+}
+{
+  const ws = ['travel'], gs = { travel: newGear('travel') };
+  check('gaining a new kind adds it', gainWeapon(ws, gs, 'stone') && ws.includes('stone') && gs.stone.dur === WEAPONS.stone.dur);
+  gs.stone.dur = 3;
+  check('gaining it again repairs it', !gainWeapon(ws, gs, 'stone') && gs.stone.dur === WEAPONS.stone.dur && ws.filter((k) => k === 'stone').length === 1);
+  gainWeapon(ws, gs, 'reed'); gainWeapon(ws, gs, 'glass');
+  eq('a broken blade falls back to the best left', loseWeapon(ws, gs, 'stone'), 'glass');
+  check('the broken blade is gone', !ws.includes('stone') && !gs.stone);
+  eq('losing a blade weaker than the starter falls back to it', loseWeapon(ws, gs, 'glass'), 'travel');
+  eq('syncGear fills missing, drops strays, clamps', syncGear(['travel', 'glass'], { glass: { dur: 999, fuse: 'bogus' }, stray: { dur: 1 } }), { travel: { dur: 0, fuse: null }, glass: { dur: WEAPONS.glass.dur, fuse: null } });
+  eq('syncGear repairs a zero (broken) record', syncGear(['tide'], { tide: { dur: 0, fuse: 'cryst' } }).tide, { dur: WEAPONS.tide.dur + FUSE.cryst.dur, fuse: 'cryst' });
+}
+{
+  const s = { ...DEF.p, weapons: ['travel', 'dawn'], weapon: 'dawn', gear: { travel: { dur: 0, fuse: 'horn' }, dawn: { dur: 7, fuse: 'gold' } }, arrowFuse: 'lotus' };
+  const m = migrate(JSON.parse(JSON.stringify(packSave(s, DEF.q, 0.4))), DEF, KNOWN);
+  eq('gear survives a save round trip', m.p.gear, s.gear);
+  eq('arrow material survives a save round trip', m.p.arrowFuse, 'lotus');
+  eq('a bad arrow material is dropped', normalize({ p: { arrowFuse: 'horn' } }, DEF, KNOWN).p.arrowFuse, null);
 }
 
 console.log(failed ? `✗ ${failed} of ${n} unit checks failed` : `✓ ${n} unit checks passed`);
