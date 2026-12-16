@@ -32,7 +32,7 @@ index.html            page, HUD and menus (markup + CSS)
 src/main.js           entry: imports every module in world-building order, runs the main loop
 src/core/             util (seeded random, noise, S shared state, fn late-bound calls),
                       renderer, state (player/quest/day state), hud, particles, audio
-src/world/            terrain, sky, water, grass, colliders, vegetation, structures, village,
+src/world/            terrain, sky, water, grass, colliders, vegetation, structures (houses),
                       breakables, points of interest, updrafts, sky islands, shrines, props, physics
 src/player/           player, input, camera, locomotion, animation
 src/combat/           enemies, arrows, abilities (织光手甲), boss 蚀心
