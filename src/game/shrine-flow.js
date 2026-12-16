@@ -13,6 +13,7 @@ import { addCol, remCol } from '../world/colliders.js';
 import { markers, pillarGlow } from '../world/poi.js';
 import { AXLE_DRAFT } from '../world/updrafts.js';
 import { mainDone } from '../world/shrines.js';
+import { buildShrine } from '../world/shrine-interiors.js';
 import { cam } from '../player/camera.js';
 import { enemies, spawnEnemy } from '../combat/enemies.js';
 import { ABIL, blocks, removeBlock } from '../combat/abilities.js';
@@ -21,11 +22,15 @@ import { say } from './npc.js';
 // ---------- shrine flow ----------
 Object.assign(fn, { enterShrine, openGate, closeGate, checkCombatShrine, completeShrine }); // called from earlier modules
 let savedOutside = null;
-function enterShrine(s) {
+// s: a trial, or the dark layer (world/darklayer.js: s.dark). o.at: where to stand inside (default s.start),
+// o.back: where walking out leads (default just outside the trial's doorway)
+function enterShrine(s, o = {}) {
+  if (!s.int) buildShrine(s); // trials 9..20 build their rooms the first time
   fadeTo(() => {
-    savedOutside = new THREE.Vector3(s.x, s.y + 0.6, s.z + 6.5);
-    S.inShrine = s; s.int.visible = true; P.pos.copy(s.start); P.vel.set(0, 0, 0); P.state = 'ground'; P.yaw = 0; cam.yaw = 0; cam.pitch = 0.25;
-    sky.visible = clouds.visible = water.visible = grass.visible = false; scene.background = new THREE.Color(0x0b1218); scene.fog.near = 30; scene.fog.far = 140; scene.fog.color.set(0x0b1218);
+    savedOutside = o.back ? o.back.clone() : new THREE.Vector3(s.x, s.y + 0.6, s.z + 6.5);
+    S.inShrine = s; s.int.visible = true; P.pos.copy(o.at || s.start); P.vel.set(0, 0, 0); P.state = 'ground'; P.yaw = o.yaw ?? 0; cam.yaw = P.yaw; cam.pitch = 0.25;
+    const bg = s.dark ? 0x05040a : 0x0b1218;
+    sky.visible = clouds.visible = water.visible = grass.visible = false; scene.background = new THREE.Color(bg); scene.fog.near = s.dark ? 3 : 30; scene.fog.far = s.dark ? 40 : 140; scene.fog.color.set(bg);
     audio.mood = 'shrine';
     if (s.ability >= 0 && !P.abil[s.ability]) {
       P.abil[s.ability] = true; P.sel = s.ability;
@@ -39,19 +44,30 @@ function enterShrine(s) {
       for (const [t, x, z] of [['brute', 0, -18], ['mist', -8, -12], ['mist', 8, -12], ['archer', 0, -24]]) { const e = spawnEnemy(t, s.ox + x, z, 0); e.shrine = s; e.home = new THREE.Vector3(s.ox, 0, -10); e.state = 'alert'; }
     }
     if (s.mini) {
-      const tips = { prism: '让光束抵达远处的接收环。靠近棱晶按交互键可以转动它的朝向。', mover: '踩着移动的浮台跳到对岸。掉下去会回到起点。', race: '踩下橙色机关后晶门只开 9 秒，冲刺跑过去！', target: '用弓箭射中三个靶心，晶门就会打开。', fan: '从高台跳下展开叶翼，借风扇的上升气流飞到对面。' };
+      const tips = { prism: '让光束抵达远处的接收环。靠近棱晶按交互键可以转动它的朝向。', mover: '踩着移动的浮台跳到对岸。掉下去会回到起点。', race: `踩下橙色机关后晶门只开 ${s.raceTime || 9} 秒，冲刺跑过去！`, target: '用弓箭射中所有靶心，晶门就会打开。', fan: '从高台跳下展开叶翼，借风扇的上升气流飞到对面。',
+        plate: P.abil[1] ? '用「构筑」在橙色机关上放一块星砂，晶门就会一直开着。' : '橙色机关要压着东西才能开门……等你学会「构筑」再来吧。',
+        burn: s.latch ? '高处那根木闩锁着晶门。木头会烧——瞄准时按 X 换上赤焰椒，射一支火箭。' : '木栅挡住了去路。木头会烧——瞄准时按 X 换上赤焰椒，射一支火箭，带火的剑也行。',
+        duel: '击败场上所有的对手，回响之核就会出现。' };
       if (s.gate && !Q.shrines[s.id]) { s.passed = false; if (s.gateOpen) { s.gateOpen = false; const c = s.gate.userData.col; c.dead = false; addCol(c); s.gate.visible = true; } }
       if (s.targets) { s.targets.forEach((t) => { t.lit = Q.shrines[s.id]; t.m.material.color.set(t.lit ? 0xffd36b : 0xff7a5c); }); if (P.arrows < 6) { P.arrows = 6; toast('试炼为你准备了箭'); } }
+      if (s.mini === 'burn' && (P.inv.pepper || 0) < 3) { P.inv.pepper = 3; if (P.arrows < 5) P.arrows = 5; toast('试炼为你准备了赤焰椒'); }
+      if (s.mini === 'duel' && !Q.shrines[s.id] && !enemies.some((e) => e.shrine === s && e.alive)) {
+        s.orb.visible = false;
+        for (const [t, x, z] of s.foes) { const e = spawnEnemy(t, s.ox + x, z, 0); e.shrine = s; e.home = new THREE.Vector3(s.ox, 0, -10); e.state = 'alert'; }
+      }
       say([{ n: '回响', t: `「${s.name}」—— ${tips[s.mini]}` }]);
     }
+    if (s.latch?.gone && s.gate && !s.gateOpen) openGate(s, true);
     if (Q.shrines[s.id] && s.orb) s.orb.visible = true;
     if (s.gate && Q.shrines[s.id]) openGate(s);
+    s.onEnter?.();
   });
 }
-function exitShrine() {
+// to: where to come out (default where the hero went in)
+function exitShrine(to) {
   if (!S.inShrine) return; const s = S.inShrine;
   fadeTo(() => {
-    s.int.visible = false; S.inShrine = null; P.pos.copy(savedOutside); P.vel.set(0, 0, 0); P.state = 'ground'; cam.yaw = 0;
+    s.int.visible = false; S.inShrine = null; P.pos.copy(to || savedOutside); P.vel.set(0, 0, 0); P.state = 'ground'; cam.yaw = 0; s.onExit?.();
     sky.visible = clouds.visible = water.visible = grass.visible = true; scene.background = null; scene.fog.near = 120; scene.fog.far = 900;
     blocks.slice().forEach(removeBlock); audio.mood = null;
   });

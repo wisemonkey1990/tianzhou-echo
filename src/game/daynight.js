@@ -33,7 +33,7 @@ function updateDay(dt) {
   hemi.intensity = 0.35 + 0.65 * L; hemi.color.copy(skyU.hor.value).lerp(C(0xffffff), 0.5);
   if (!S.inShrine) scene.fog.color.copy(skyU.hor.value);
   waterU.light.value = grassU.light.value = 0.35 + 0.65 * L;
-  if (S.inShrine) { hemi.intensity = 0.9; sun.intensity = 1.2; hemi.color.set(0x9fdfff); }
+  if (S.inShrine) { hemi.intensity = S.inShrine.dark ? 0.55 : 0.9; sun.intensity = S.inShrine.dark ? 0.35 : 1.2; hemi.color.set(S.inShrine.dark ? 0x8a7ad0 : 0x9fdfff); }
 }
 
 export { updateDay };

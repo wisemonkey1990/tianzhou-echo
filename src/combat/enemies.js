@@ -16,6 +16,7 @@ import { G, hurt } from '../player/locomotion.js';
 import { WEAPON_DROPS, weaponEl } from '../sim/gear.js';
 import { EL, SHATTER_MULT, clearElem, elemDps, hitElem, newElem, stepElem } from '../sim/elements.js';
 import { applyElement, iceShell } from '../world/elemental.js';
+import { SQUAD, alive, callDelays, flankPoint, makeSquad, pickAttackers } from '../sim/squad.js';
 
 // ---------- enemies ----------
 Object.assign(fn, { meleeHit }); // called from earlier modules
@@ -38,7 +39,29 @@ function spawnEnemy(type, x, z, y, home = null) {
 }
 const CAMPS = [[-20, 60, ['mist', 'mist']], [60, 180, ['mist', 'mist', 'archer']], [-190, 230, ['mist', 'mist']], [-300, 10, ['mist', 'archer', 'mist']], [-220, -120, ['brute']], [120, -60, ['mist', 'mist', 'archer']],
   [40, -150, ['mist', 'archer']], [-60, -250, ['brute', 'mist']], [200, 30, ['mist', 'mist']], [300, 140, ['archer', 'mist', 'mist']], [200, 330, ['mist', 'brute']], [330, 250, ['archer', 'archer']], [-120, -40, ['mist', 'mist']], [150, 260, ['mist', 'archer']]];
-for (const [x, z, list] of CAMPS) list.forEach((t, i) => spawnEnemy(t, x + Math.cos(i * 2.1) * 4, z + Math.sin(i * 2.1) * 4));
+// a camp of two or more fights as a squad (sim/squad.js); a 岩甲兽 among them leads
+const squads = [];
+function addSquad(members, leader = null) { const sq = makeSquad(members, leader); squads.push(sq); return sq; }
+for (const [x, z, list] of CAMPS) { const ms = list.map((t, i) => spawnEnemy(t, x + Math.cos(i * 2.1) * 4, z + Math.sin(i * 2.1) * 4)); if (ms.length > 1) addSquad(ms, ms.find((e) => e.type === 'brute') || null); }
+// one member spotting the hero wakes the rest, one after another
+function squadCall(e) {
+  const sq = e.squad; if (sq.alerted) return; sq.alerted = true;
+  if (e.leader) audio.sfx('alert');
+  for (const [m, t] of callDelays(sq, e)) if (m.alive && (m.state === 'idle' || m.state === 'wander') && m.callT === undefined) m.callT = t;
+}
+// per frame: which members may swing, and where the others wait
+function updateSquads() {
+  for (const sq of squads) {
+    const ch = sq.members.filter((m) => m.alive && m.m.visible && (m.state === 'chase' || m.state === 'windup' || m.state === 'attack'));
+    if (!ch.length) { sq.tokens.length = 0; continue; }
+    sq.tokens = pickAttackers(ch.map((m) => [m, Math.hypot(m.pos.x - P.pos.x, m.pos.z - P.pos.z)]), sq.tokens);
+    let cx = 0, cz = 0; for (const m of ch) { cx += m.pos.x; cz += m.pos.z; }
+    sq.base = Math.atan2(cz / ch.length - P.pos.z, cx / ch.length - P.pos.x);
+    const wait = ch.filter((m) => m.type !== 'archer' && !sq.tokens.includes(m));
+    for (const m of sq.members) m.slot = -1;
+    wait.forEach((m, i) => { m.slot = i; }); sq.nWait = wait.length;
+  }
+}
 // sky island guards
 spawnEnemy('mist', -205, 26, 150); spawnEnemy('archer', 225, -180, 160); spawnEnemy('mist', 150, -250, 185);
 
@@ -55,7 +78,7 @@ function damageEnemy(e, dmg, from, kb = 6) {
     dmg *= SHATTER_MULT; e.el.frozen = 0; iceShell(e, false);
     emit(e.pos.clone().setY(e.pos.y + 1), 18, 0xd8f4ff, 5, 0.6, 0.3, 6, e.d.r); audio.sfx('shatter');
   }
-  e.hp -= dmg; e.hitT = 0.25; e.state = 'chase'; audio.sfx('hit');
+  e.hp -= dmg; e.hitT = 0.25; e.state = 'chase'; audio.sfx('hit'); if (e.squad) squadCall(e);
   emit(e.pos.clone().setY(e.pos.y + 1), 10, 0xffe0a0, 6, 0.4, 0.3);
   if (from) { const d = e.pos.clone().sub(from); d.y = 0; d.normalize(); e.vel.x = d.x * kb * (e.type === 'brute' ? 0.3 : 1); e.vel.z = d.z * kb * (e.type === 'brute' ? 0.3 : 1); }
   showDmg(e.pos.clone().setY(e.pos.y + 2), Math.round(dmg));
@@ -94,8 +117,11 @@ function killEnemy(e) {
   audio.sfx('poof');
   for (const [it, p] of e.d.drops) if (rand() < p) fn.addItem(it, 1);
   // at most one blade per foe; Math.random keeps the seeded world stream untouched
-  if (!e.shrine) for (const [k, p] of WEAPON_DROPS[e.type] || []) if (Math.random() < p) { fn.giveWeapon(k, `${e.d.name}掉落了它。`); break; }
-  if (e.shrine) fn.checkCombatShrine(e.shrine);
+  if (!e.shrine || e.shrine.dark) for (const [k, p] of WEAPON_DROPS[e.type] || []) if (Math.random() < p) { fn.giveWeapon(k, `${e.d.name}掉落了它。`); break; }
+  if (e.shrine && !e.shrine.dark) fn.checkCombatShrine(e.shrine);
+  // a fallen leader leaves the rest wavering for a moment
+  if (e.leader && e.squad) for (const m of alive(e.squad)) { m.waver = SQUAD.waver; emit(m.pos.clone().setY(m.pos.y + 2.4), 6, 0x9ab0ff, 2, 0.5, 0.4, 0); }
+  if (e.squad && !alive(e.squad).length) fn.onSquadCleared?.(e.squad);
 }
 function meleeHit(dmg) {
   const fx = -Math.sin(P.yaw), fz = -Math.cos(P.yaw); let hit = false, worn = false;
@@ -106,6 +132,7 @@ function meleeHit(dmg) {
   }
   if (S.boss.active && S.boss.alive) { const d = S.boss.core.position.distanceTo(P.pos.clone().setY(P.pos.y + 1)); if (d < 4.5 + (S.boss.stun > 0 ? 1.5 : 0)) { fn.damageBoss(dmg * (S.boss.stun > 0 ? 1.4 : 0.35)); hit = worn = true; } }
   if (hitBreakables(P.pos.clone().setY(P.pos.y + 0.8), 2.2, { x: fx, z: fz }, 1, P.pos)) hit = worn = true;
+  if (fn.hitRocks?.(P.pos, fx, fz, dmg)) hit = worn = true; // 星籽 rocks and dark crystals (world/frontier.js)
   // an element blade's third swing lets its element out in front of you
   const wel = weaponEl(P.weapon, P.gear[P.weapon]);
   if (wel && P.combo === 2) applyElement(new THREE.Vector3(P.pos.x + fx * 1.8, P.pos.y + 0.9, P.pos.z + fz * 1.8), wel, 1.6);
@@ -124,6 +151,7 @@ function meleeHit(dmg) {
 }
 S.hitstop = 0;
 function updateEnemies(dt) {
+  updateSquads();
   for (const e of enemies) {
     if (!e.alive) { e.deadT += dt; continue; }
     if (S.inShrine && e.shrine !== S.inShrine) continue;
@@ -153,7 +181,9 @@ function updateEnemies(dt) {
     const d = e.d; const night = dayNight.night > 0.6;
     const sight = d.sight * (night ? 0.7 : 1) * (P.sprinting ? 1.2 : 1);
     if (e.state === 'idle' || e.state === 'wander') {
-      if (dist < sight && Math.abs(dp.y) < 12 && P.state !== 'dead') { e.state = 'alert'; e.t = 0; audio.sfx('alert'); emit(e.pos.clone().setY(e.pos.y + 2.4), 6, 0xff6040, 2, 0.5, 0.4, 0); }
+      if (e.callT !== undefined) { e.callT -= dt; if (e.callT <= 0 && P.state !== 'dead') { e.callT = undefined; e.state = 'alert'; e.t = 0; emit(e.pos.clone().setY(e.pos.y + 2.4), 6, 0xff6040, 2, 0.5, 0.4, 0); continue; } }
+      if (dist < sight && Math.abs(dp.y) < 12 && P.state !== 'dead') { e.state = 'alert'; e.t = 0; audio.sfx('alert'); emit(e.pos.clone().setY(e.pos.y + 2.4), 6, 0xff6040, 2, 0.5, 0.4, 0); if (e.squad) squadCall(e); }
+      else if (e.post) { e.vel.x *= 0.8; e.vel.z *= 0.8; e.yaw += dt * 0.3; } // a lookout stays on its tower
       else {
         if (!e.wander || e.t > 5) { e.t = 0; const a = rand() * 6.28; e.wander = e.home.clone().add(new THREE.Vector3(Math.cos(a) * 6, 0, Math.sin(a) * 6)); }
         const wd = e.wander.clone().sub(e.pos); wd.y = 0; if (wd.length() > 0.6) { wd.normalize(); e.vel.x = lerp(e.vel.x, wd.x * 1.4, dt * 3); e.vel.z = lerp(e.vel.z, wd.z * 1.4, dt * 3); e.yaw += angDiff(e.yaw, Math.atan2(-wd.x, -wd.z)) * dt * 4; } else { e.vel.x *= 0.9; e.vel.z *= 0.9; }
@@ -163,12 +193,19 @@ function updateEnemies(dt) {
       if (e.t > 0.6) e.state = 'chase';
     } else if (e.state === 'chase') {
       const toHome = e.pos.distanceTo(e.home);
-      if (dist > sight * 1.8 || toHome > 60 || P.state === 'dead') { e.state = 'wander'; e.wander = e.home.clone(); }
+      if (dist > sight * 1.8 || toHome > 60 || P.state === 'dead') { e.state = 'wander'; e.wander = e.home.clone(); if (e.squad) e.squad.alerted = false; }
       e.yaw += angDiff(e.yaw, Math.atan2(-dp.x, -dp.z)) * dt * 6;
-      const want = e.type === 'archer' ? (dist < 9 ? -1 : dist > 20 ? 1 : 0) : 1;
+      const want = e.post ? 0 : e.type === 'archer' ? (dist < 9 ? -1 : dist > 20 ? 1 : 0) : 1;
       const dn = new THREE.Vector3(dp.x, 0, dp.z).normalize();
-      if (dist > d.range * 0.8 || e.type === 'archer') { e.vel.x = lerp(e.vel.x, dn.x * d.spd * want, dt * 4); e.vel.z = lerp(e.vel.z, dn.z * d.spd * want, dt * 4); } else { e.vel.x *= 0.85; e.vel.z *= 0.85; }
-      if (dist < d.range && e.atkT <= 0 && Math.abs(dp.y) < 4) { e.state = 'windup'; e.t = 0; e.eyeFlash = 1; }
+      if (e.waver > 0) { // the leader fell: back off, no swings
+        e.waver -= dt; e.vel.x = lerp(e.vel.x, -dn.x * d.spd * 0.5, dt * 4); e.vel.z = lerp(e.vel.z, -dn.z * d.spd * 0.5, dt * 4);
+      } else if (e.squad && e.slot >= 0 && dist < SQUAD.ring + 6) { // waiting for a turn: circle on the ring, spread around the hero
+        const fp = flankPoint(P.pos.x, P.pos.z, e.slot, e.squad.nWait, e.squad.base), fx = fp.x - e.pos.x, fz = fp.z - e.pos.z, fl = Math.hypot(fx, fz);
+        const k = fl > 0.8 ? d.spd * 0.75 / fl : 0; e.vel.x = lerp(e.vel.x, fx * k, dt * 4); e.vel.z = lerp(e.vel.z, fz * k, dt * 4);
+      } else {
+        if (dist > d.range * 0.8 || e.type === 'archer') { e.vel.x = lerp(e.vel.x, dn.x * d.spd * want, dt * 4); e.vel.z = lerp(e.vel.z, dn.z * d.spd * want, dt * 4); } else { e.vel.x *= 0.85; e.vel.z *= 0.85; }
+        if (dist < d.range && e.atkT <= 0 && Math.abs(dp.y) < 4) { e.state = 'windup'; e.t = 0; e.eyeFlash = 1; }
+      }
     } else if (e.state === 'windup') {
       e.vel.x *= 0.85; e.vel.z *= 0.85; e.yaw += angDiff(e.yaw, Math.atan2(-dp.x, -dp.z)) * dt * 3;
       const wt = e.type === 'brute' ? 0.9 : e.type === 'archer' ? 0.7 : 0.55;
@@ -216,4 +253,4 @@ function respawnEnemies() {
   for (const e of enemies) if (!e.alive && !e.shrine && e.deadT > 30 && e.home.distanceTo(P.pos) > 60) { clearElem(e.el); e.alive = true; e.hp = e.maxHp; e.pos.copy(e.home); e.state = 'idle'; e.m.visible = true; }
 }
 
-export { enemies, elemActors, damageEnemy, spawnEnemy, enemyShoot, killEnemy, respawnEnemies, updateEnemies };
+export { enemies, elemActors, damageEnemy, spawnEnemy, enemyShoot, killEnemy, respawnEnemies, updateEnemies, squads, addSquad };

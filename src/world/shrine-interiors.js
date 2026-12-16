@@ -7,6 +7,7 @@ import { P } from '../core/state.js';
 import { toast } from '../core/hud.js';
 import { audio } from '../core/audio.js';
 import { addCol, boxCol, remCol } from './colliders.js';
+import { addThing, removeThing } from './things.js';
 import { sbox } from './structures.js';
 import { interactables } from './poi.js';
 import { updraft, windMat } from './updrafts.js';
@@ -20,6 +21,7 @@ function sPlat(s, x, y, z, w, h, d, opt = {}) {
   const t2 = t.clone(); t2.position.z = z - d / 2; s.int.add(t2);
   return m;
 }
+// trials 9..20 (sim/atlas.js) build their rooms the first time the hero walks in (game/shrine-flow.js)
 function buildShrine(s) {
   s.int = new THREE.Group(); s.int.visible = false; scene.add(s.int);
   const O = s.ox;
@@ -80,7 +82,7 @@ function buildMini(s, orb) {
     const [ex, ez] = s.cell(-1, 1); const em = mesh(new THREE.CylinderGeometry(0.7, 0.9, 2, 8), SWALL); em.position.set(ex + 1.5, 1, ez); s.int.add(em);
     const lens = new THREE.Mesh(new THREE.SphereGeometry(0.4, 12, 10), new THREE.MeshBasicMaterial({ color: 0xfff2a0 })); lens.name = 'lens'; lens.position.set(ex + 2.1, 1.3, ez); s.int.add(lens);
     const [rx, rz] = s.cell(4, 5); const rc = new THREE.Mesh(new THREE.TorusGeometry(0.8, 0.2, 8, 20), new THREE.MeshBasicMaterial({ color: 0x556070 })); rc.name = 'recv'; rc.position.set(rx, 1.3, rz + 1.6); s.int.add(rc); s.recvMesh = rc;
-    s.prisms = [[2, 1, 2], [2, 4, 3], [4, 4, 2], [0, 3, 0]].map(([gx, gz, d]) => {
+    s.prisms = (s.v === 2 ? [[1, 1, 3], [1, 3, 2], [4, 3, 0], [3, 0, 1]] : [[2, 1, 2], [2, 4, 3], [4, 4, 2], [0, 3, 0]]).map(([gx, gz, d]) => {
       const [x, z] = s.cell(gx, gz); const g = new THREE.Group(); g.position.set(x, 0, z); s.int.add(g);
       const base = mesh(new THREE.CylinderGeometry(0.9, 1.1, 0.6, 6), SWALL); base.position.y = 0.3; g.add(base);
       const cr = new THREE.Mesh(new THREE.OctahedronGeometry(0.6), new THREE.MeshBasicMaterial({ color: 0x9ff0ff })); cr.name = 'cr'; cr.position.y = 1.3; cr.scale.set(0.7, 1.2, 0.7); g.add(cr);
@@ -92,8 +94,9 @@ function buildMini(s, orb) {
     });
     s.beamLine = new THREE.Line(new THREE.BufferGeometry().setFromPoints(new Array(16).fill(0).map(() => new THREE.Vector3())), new THREE.LineBasicMaterial({ color: 0xfff2a0 })); s.beamLine.frustumCulled = false; s.int.add(s.beamLine);
   } else if (s.mini === 'mover') {
-    sPlat(s, 0, -2, 0, 12, 2, 12); sPlat(s, 0, -2, -50, 12, 2, 12); orb(0, 0, -52);
-    s.movers = [[-14, 0], [-22, 1.6], [-30, 3.2], [-38, 4.8]].map(([z, ph], i) => {
+    const v2 = s.v === 2, end = v2 ? -58 : -50;
+    sPlat(s, 0, -2, 0, 12, 2, 12); sPlat(s, 0, -2, end, 12, 2, 12); orb(0, 0, end - 2);
+    s.movers = (v2 ? [[-14, 0], [-22, 2.4], [-30, 0.8], [-38, 3.6], [-46, 1.7]] : [[-14, 0], [-22, 1.6], [-30, 3.2], [-38, 4.8]]).map(([z, ph], i) => {
       const m = mesh(new THREE.BoxGeometry(4.5, 1, 4.5), toon(0x7fbfa8)); m.name = 'mv'; m.position.set(O, -0.5, z); s.int.add(m);
       const c = boxCol(O, -1, z, 4.5, 1, 4.5, { climb: false, mover: true, dx: 0, dz: 0 });
       return { m, c, z, ph, amp: 7 + i, spd: 0.9 + i * 0.15 };
@@ -101,28 +104,58 @@ function buildMini(s, orb) {
   } else if (s.mini === 'race') {
     sPlat(s, 0, -2, -26, 16, 2, 64); walls(6, -58, 8, 10);
     const pl = new THREE.Mesh(new THREE.BoxGeometry(2.6, 0.15, 2.6), new THREE.MeshBasicMaterial({ color: 0xffb347 })); pl.name = 'plate'; pl.position.set(O, 0.08, -2); s.int.add(pl); s.plateMesh = pl; s.racePlate = { x: O, z: -2 };
-    for (const [z, x, w] of [[-14, -3, 10], [-24, 3, 10], [-34, -3, 10]]) sPlat(s, x, 0, z, w, 1.6, 2);
+    s.raceTime = s.v === 2 ? 8 : 9;
+    for (const [z, x, w] of (s.v === 2 ? [[-12, 3, 10], [-20, -3, 10], [-28, 3, 10], [-36, -3, 10]] : [[-14, -3, 10], [-24, 3, 10], [-34, -3, 10]])) sPlat(s, x, 0, z, w, 1.6, 2);
     for (const z of [-42, -46]) { /* gaps */ }
     gate(0, -50, 16); orb(0, 0, -55);
   } else if (s.mini === 'target') {
     sPlat(s, 0, -2, -14, 30, 2, 36); walls(4, -32, 15, 16); sPlat(s, 0, -2, -32.5, 30, 16, 1);
     gate(0, -26, 8); sPlat(s, -9.5, 0, -26, 11, 8, 1); sPlat(s, 9.5, 0, -26, 11, 8, 1); orb(0, 0, -30);
-    s.targets = [[-12, 9, -18], [12, 6, -10], [0, 12, -26.5]].map(([x, y, z]) => {
+    s.targets = (s.v === 2 ? [[-12, 9, -18], [12, 6, -10], [0, 12, -26.5], [-12, 4, -6]] : s.v === 3 ? [[12, 12, -20], [-12, 10, -12], [0, 14, -26.5]] : [[-12, 9, -18], [12, 6, -10], [0, 12, -26.5]]).map(([x, y, z]) => {
       const t = new THREE.Mesh(new THREE.CylinderGeometry(0.9, 0.9, 0.2, 20), new THREE.MeshBasicMaterial({ color: 0xff7a5c })); t.name = 'tg'; t.position.set(O + x, y, z);
       t.rotation.set(Math.abs(x) > 5 ? 0 : Math.PI / 2, 0, Math.abs(x) > 5 ? Math.PI / 2 : 0); s.int.add(t);
       const ring = new THREE.Mesh(new THREE.TorusGeometry(0.95, 0.1, 6, 20), new THREE.MeshBasicMaterial({ color: 0xffffff })); ring.name = 'tr'; ring.rotation.x = Math.PI / 2; t.add(ring);
       return { m: t, lit: false };
     });
   } else if (s.mini === 'fan') {
-    sPlat(s, 0, -2, 0, 12, 10, 12); sPlat(s, 0, -2, -64, 12, 18, 12); orb(0, 16, -66);
+    const v2 = s.v === 2, end = v2 ? -88 : -64;
+    sPlat(s, 0, -2, 0, 12, 10, 12); sPlat(s, 0, -2, end, 12, v2 ? 24 : 18, 12); orb(0, v2 ? 22 : 16, end - 2);
     s.start = new THREE.Vector3(O, 8, 4);
-    sPlat(s, 0, -2, -30, 6, 4, 6);
-    sPlat(s, 0, -2, -70.5, 14, 40, 1); walls(6, -71, 8, 40);
-    for (const [z, top] of [[-18, 22], [-42, 30]]) {
+    sPlat(s, 0, -2, -30, 6, 4, 6); if (v2) sPlat(s, 0, -2, -54, 6, 4, 6);
+    sPlat(s, 0, -2, end - 6.5, 14, 40, 1); walls(6, end - 7, 8, 40);
+    for (const [z, top] of (v2 ? [[-18, 22], [-42, 30], [-66, 36]] : [[-18, 22], [-42, 30]])) {
       const u = updraft(O, z, 4.5, top, true, -2); u.mesh.material = windMat; s.int.add(u.mesh);
       const fan = mesh(new THREE.CylinderGeometry(4.5, 4.5, 0.5, 20), SWALL); fan.position.set(O, -1.6, z); s.int.add(fan);
       for (let k = 0; k < 4; k++) { const bl = mesh(new THREE.BoxGeometry(8.4, 0.1, 0.8), toon(0x9fffd0)); bl.name = 'blade'; bl.position.set(O, -1.2, z); bl.rotation.y = k * Math.PI / 4; s.int.add(bl); (s.blades ||= []).push(bl); }
     }
+  } else if (s.mini === 'plate') {
+    // set a 构筑 block on the plate to hold the gate open (combat/abilities.js checks s.plate)
+    sPlat(s, 0, -2, -10, 22, 2, 32); walls(6, -26, 11, 12); sPlat(s, 0, -2, -34, 22, 2, 16); walls(-26, -42, 11, 12); sPlat(s, 0, -2, -42.5, 22, 12, 1);
+    gate(0, -26, 6); sPlat(s, -7, 0, -26, 8, 9, 1.4); sPlat(s, 7, 0, -26, 8, 9, 1.4); orb(0, 0, -36);
+    const [px, pz] = s.v === 2 ? [-7, -8] : [7, -14];
+    if (s.v === 2) for (const [x, z] of [[-3.5, -8], [-7, -4.5]]) sPlat(s, x, 0, z, 1.2, 3, 1.2); // posts around the plate
+    s.plate = { x: O + px, z: pz, w: 2.6 };
+    const pl = new THREE.Mesh(new THREE.BoxGeometry(2.6, 0.15, 2.6), new THREE.MeshBasicMaterial({ color: 0xffb347 })); pl.name = 'plate'; pl.position.set(O + px, 0.08, pz); s.int.add(pl); s.plateMesh = pl;
+  } else if (s.mini === 'burn') {
+    // wood burns: a fire arrow or a fire blade's third swing clears the way
+    sPlat(s, 0, -2, -16, 14, 2, 40); walls(4, -36, 7, 14); sPlat(s, 0, -2, -36.5, 14, 14, 1); orb(0, 0, -32);
+    const wood = (x, y, z, w, h, d, onGone) => {
+      const m = mesh(new THREE.BoxGeometry(w, h, d), toon(0x9a6a3c)); m.name = 'wood'; m.position.set(O + x, y + h / 2, z); s.int.add(m);
+      for (let k = -1; k <= 1; k++) { const b = mesh(new THREE.BoxGeometry(w + 0.1, 0.22, d + 0.1), toon(0x6b4a2a)); b.position.y = k * h * 0.3; m.add(b); }
+      const c = boxCol(O + x, y, z, w, h, d, { climb: false }); const st = { gone: false };
+      st.th = addThing({ kind: 'barricade', mat: 'wood', obj: m, pos: m.position, r: Math.max(w, d) / 2, gone: () => st.gone, destroy: () => { if (st.gone) return; st.gone = true; s.int.remove(m); remCol(c); removeThing(st.th); audio.sfx('thunk'); onGone?.(); } });
+      return st;
+    };
+    if (s.v === 2) { // a wooden latch high above the gate holds it shut
+      sPlat(s, -4.5, 0, -20, 5, 9, 1.4); sPlat(s, 4.5, 0, -20, 5, 9, 1.4); sPlat(s, 0, 7, -20, 4, 2, 1.4); gate(0, -20, 4);
+      s.latch = wood(0, 9.2, -20, 3.6, 0.9, 0.9, () => fn.openGate(s));
+    } else { s.walls = [wood(0, 0, -14, 6, 5, 0.9), wood(0, 0, -24, 6, 5, 0.9)]; sPlat(s, -5, 0, -14, 4, 8, 1.2); sPlat(s, 5, 0, -14, 4, 8, 1.2); sPlat(s, -5, 0, -24, 4, 8, 1.2); sPlat(s, 5, 0, -24, 4, 8, 1.2); }
+  } else if (s.mini === 'duel') {
+    // an arena: defeat everyone and the core appears (game/shrine-flow.js spawns the foes)
+    sPlat(s, 0, -2, -10, 28, 2, 28); for (const [x, z, w, d] of [[-14.5, -10, 1, 28], [14.5, -10, 1, 28], [0, -24.5, 28, 1], [0, 4.5, 28, 1]]) sPlat(s, x, -2, z, w, 10, d);
+    for (const [x, z] of [[-6, -6], [6, -14]]) sPlat(s, x, 0, z, 2, 4, 2);
+    orb(0, 0, -20); s.orb.visible = false;
+    s.foes = s.v === 2 ? [['mist', -6, -16], ['mist', 6, -16], ['archer', -10, -21], ['archer', 10, -21]] : [['mist', 0, -16], ['mist', -7, -12], ['mist', 7, -12]];
   }
 }
 function updatePuzzles(dt, tt) {
@@ -146,7 +179,7 @@ function updatePuzzles(dt, tt) {
     }
   } else if (s.mini === 'race') {
     const pl = s.racePlate;
-    if (!s.gateOpen && !s.passed && P.state === 'ground' && Math.abs(P.pos.x - pl.x) < 1.4 && Math.abs(P.pos.z - pl.z) < 1.4) { fn.openGate(s, true); s.raceT = 9; toast('晶门开启 9 秒——快跑！'); }
+    if (!s.gateOpen && !s.passed && P.state === 'ground' && Math.abs(P.pos.x - pl.x) < 1.4 && Math.abs(P.pos.z - pl.z) < 1.4) { fn.openGate(s, true); s.raceT = s.raceTime || 9; toast(`晶门开启 ${s.raceTime || 9} 秒——快跑！`); }
     if (s.gateOpen && !s.passed) {
       s.raceT -= dt; if (Math.floor(s.raceT + dt) !== Math.floor(s.raceT)) audio.sfx('tick');
       if (P.pos.z < -50.8) { s.passed = true; toast('冲过去了！'); }
@@ -162,4 +195,4 @@ SHRINES.forEach(buildShrine);
 
 bake(scene);
 
-export { updatePuzzles };
+export { updatePuzzles, buildShrine };

@@ -10,6 +10,7 @@ import { HT, NP, SEA, WH, terrain } from '../world/terrain.js';
 import { interactables, markers } from '../world/poi.js';
 import { CROWN, chests, islands } from '../world/islands.js';
 import { MAIN_SHRINES, SHRINES, mainDone } from '../world/shrines.js';
+import { FORTS, NEW_SHRINES, ROOTS, SEEDS } from '../sim/atlas.js';
 import { ITEMS, pickups, setPickupVisible } from '../world/pickups.js';
 import { WEAPONS } from '../player/player.js';
 import { ARROW_FUSE, FUSE, fuse, maxDur, unbreakable, weaponDmg } from '../sim/gear.js';
@@ -18,6 +19,7 @@ import { cam } from '../player/camera.js';
 import { ABIL, selAbil } from '../combat/abilities.js';
 import { addItem, eatFood, eatRaw } from '../game/items.js';
 import { exitShrine, savedOutside } from '../game/shrine-flow.js';
+const MINIS = () => [...SHRINES.filter((s) => s.mini), ...NEW_SHRINES];
 
 // ---------- UI ----------
 Object.assign(fn, { openMenu }); // called from earlier modules
@@ -66,6 +68,7 @@ function questTarget() {
   return null;
 }
 function questText() {
+  if (S.inShrine?.dark) return `<b>地脉暗层</b>唤醒萤根，驱散黑暗（${Q.roots.filter(Boolean).length}/${S.inShrine.roots}）<br><span style="opacity:.7">（在亮着的萤根旁可以回到地面）</span>`;
   if (S.inShrine) return `<b>回响试炼 · ${S.inShrine.name}</b>找到并触碰回响之核<br><span style="opacity:.7">（暂停菜单中可离开试炼）</span>`;
   const n = mainDone();
   const m = ['<b>醒来</b>和钟楼下的墨衡谈谈', `<b>回响试炼</b>点亮四处灯标（${n}/4）`, '<b>登临天轴</b>乘天风之柱登上天轴之冠，击败蚀心', '<b>天轴回响</b>自由探索苍垣'][Q.main];
@@ -133,19 +136,23 @@ function renderMenu() {
     }));
     B.querySelectorAll('#af .item').forEach((b) => (b.onclick = () => { P.arrowFuse = b.dataset.a || null; audio.sfx('tick'); renderMenu(); }));
   } else if (menuTab === 'map') {
-    B.innerHTML = '<canvas id="mapc" width="720" height="720"></canvas><div style="margin-top:8px;opacity:.7;font-size:14px">◇ 未完成的试炼　◆ 已完成　▲ 风塔 / 遗迹　🔥 篝火　★ 当前目标</div>';
+    B.innerHTML = '<canvas id="mapc" width="720" height="720"></canvas><div style="margin-top:8px;opacity:.7;font-size:14px">◇ 未完成的试炼　◆ 已完成　▲ 风塔 / 遗迹　⚑ 营寨　● 地裂　🔥 篝火　★ 当前目标</div>';
     drawMap($('#mapc'));
   } else if (menuTab === 'quest') {
     const n = mainDone();
     B.innerHTML = `<div class="qlist">
     <div class="${Q.main > 0 ? 'done' : ''}"><b>醒来</b><br>和晨钟村钟楼下的墨衡谈谈。</div>
     <div class="${Q.main > 1 ? 'done' : ''}"><b>回响试炼（${n}/4）</b><br>${MAIN_SHRINES.map((s) => (Q.shrines[s.id] ? '◆ ' : '◇ ') + s.name).join('　')}</div>
-    <div><b>回响小试（${SHRINES.filter((s) => s.mini && Q.shrines[s.id]).length}/5）</b><br>${SHRINES.filter((s) => s.mini).map((s) => (Q.shrines[s.id] ? '◆ ' : '◇ ') + s.name).join('　')}<br>回响之印 ${Q.seals || 0} 枚（每 4 枚可换一次属性提升）</div>
+    <div><b>回响小试（${MINIS().filter((s) => Q.shrines[s.id]).length}/${MINIS().length}）</b><br>${MINIS().map((s) => (Q.shrines[s.id] ? '◆ ' : '◇ ') + s.name).join('　')}<br>回响之印 ${Q.seals || 0} 枚（每 4 枚可换一次属性提升）</div>
     <div class="${Q.main > 2 ? 'done' : ''}"><b>登临天轴</b><br>四处灯标亮起后，乘天轴遗址的天风之柱登上天轴之冠，击败蚀心。</div>
     ${Q.shroom ? `<div class="${Q.shroom > 1 ? 'done' : ''}"><b>汐的菌菇汤</b><br>为镜湖边的汐采集 5 个林菌。</div>` : ''}
-    <div><b>浮岛宝藏</b><br>乘风塔登上浮岛，寻找先民的宝箱（已开启 ${Q.opened.length} / ${chests.length}）。</div></div>`;
+    <div><b>浮岛宝藏</b><br>乘风塔登上浮岛，寻找先民的宝箱（已开启 ${Q.opened.filter((id) => typeof id === 'number').length} / ${chests.length}）。</div>
+    <div><b>云阙列岛</b><br>西南海岸的云阙风塔能把你送上更高的岛链，岛间有星籽之环。</div>
+    <div><b>星籽</b><br>藏在石堆顶上、苔石里、云间和暗处（${Object.keys(Q.seedGot).length} / ${SEEDS.length}）。每 5 颗提升精力，每 10 颗增加一颗心。</div>
+    <div><b>营寨</b><br>攻下营寨就能打开营中的宝箱（${FORTS.filter((f) => Q.camps[f.id]).length} / ${FORTS.length}）。</div>
+    <div><b>地脉暗层</b><br>从地裂跃入地下，唤醒萤根驱散黑暗（${Q.roots.filter(Boolean).length} / ${ROOTS.length}）。</div></div>`;
   } else {
-    B.innerHTML = `<h2>暂停</h2><div class="row"><button class="btn" id="mres">继续游戏</button><button class="btn" id="msave">保存游戏</button>${S.inShrine ? '<button class="btn" id="mexit">离开试炼</button>' : ''}<button class="btn" id="mstuck">回到上一个安全点</button>${isTouch ? '<button class="btn" id="mrot">切换横屏</button>' : ''}<button class="btn" id="mquit">保存并回到标题</button></div>
+    B.innerHTML = `<h2>暂停</h2><div class="row"><button class="btn" id="mres">继续游戏</button><button class="btn" id="msave">保存游戏</button>${S.inShrine ? `<button class="btn" id="mexit">${S.inShrine.dark ? '回到地面' : '离开试炼'}</button>` : ''}<button class="btn" id="mstuck">回到上一个安全点</button>${isTouch ? '<button class="btn" id="mrot">切换横屏</button>' : ''}<button class="btn" id="mquit">保存并回到标题</button></div>
     <div class="row">视角灵敏度 <input type="range" id="sens" min="0.0008" max="0.006" step="0.0002" value="${cam.sens}"></div>
     <div class="row">音量 <input type="range" id="vol" min="0" max="1" step="0.05" value="${audio.vol}"></div>
     <div class="row">画质 <button class="btn ${S.quality === 'low' ? 'sel' : ''}" data-q="low">流畅</button><button class="btn ${S.quality === 'high' ? 'sel' : ''}" data-q="high">精美</button></div>
@@ -173,7 +180,7 @@ function drawMap(cv) {
   x.font = '600 16px "Noto Sans SC",sans-serif'; x.textAlign = 'center';
   for (const m of markers) {
     const [px, py] = tp(m.x, m.z);
-    const sym = m.type === 'shrine' ? (Q.shrines[m.s.id] ? '◆' : '◇') : m.type === 'fire' ? '🔥' : m.type === 'town' ? '⌂' : '▲';
+    const sym = m.type === 'shrine' ? (Q.shrines[m.s.id] ? '◆' : '◇') : m.type === 'fire' ? '🔥' : m.type === 'town' ? '⌂' : m.type === 'camp' ? (Q.camps[m.id] ? '⚐' : '⚑') : m.type === 'chasm' ? '●' : '▲';
     x.fillStyle = m.type === 'shrine' ? (Q.shrines[m.s.id] ? '#ffd36b' : '#7fe0ff') : '#fff'; x.strokeStyle = 'rgba(0,0,0,.7)'; x.lineWidth = 3;
     x.strokeText(sym, px, py + 6); x.fillText(sym, px, py + 6);
     if (m.type !== 'fire') { x.font = '13px "Noto Sans SC",sans-serif'; x.strokeText(m.label, px, py + 24); x.fillText(m.label, px, py + 24); x.font = '600 16px "Noto Sans SC",sans-serif'; }
