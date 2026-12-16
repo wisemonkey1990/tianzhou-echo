@@ -46,6 +46,14 @@ const r = await page.evaluate(async () => {
   let meshes = 0, outlines = 0, materials = new Set(); scene.traverse((o) => { if (o.isMesh) { meshes++; if (o.userData.isOutline) outlines++; materials.add(o.material); } });
   out.meshes = meshes; out.outlineMeshes = outlines; out.materials = materials.size;
   { const gl = R.getContext(), e = gl.getExtension('WEBGL_debug_renderer_info'); out.gpu = e ? gl.getParameter(e.UNMASKED_RENDERER_WEBGL) : '?'; }
+  // draws per pass over two frames (reflection runs every other frame)
+  { const orig = R.renderBufferDirect.bind(R), passes = {};
+    R.renderBufferDirect = function (cam, sc, geo, mat, obj, grp) {
+      const pass = mat.isMeshDepthMaterial || mat.isMeshDistanceMaterial ? 'shadow' : cam === g.camera ? 'main' : 'other(reflection)';
+      const kind = obj.userData.isOutline ? 'outline' : obj.isInstancedMesh ? 'instanced' : obj.isSkinnedMesh ? 'skinned' : 'mesh';
+      const p = (passes[pass] ||= { total: 0 }); p.total++; p[kind] = (p[kind] || 0) + 1; return orig(cam, sc, geo, mat, obj, grp); };
+    await new Promise((r) => requestAnimationFrame(() => { for (const k in passes) delete passes[k]; requestAnimationFrame(() => requestAnimationFrame(r)); }));
+    R.renderBufferDirect = orig; out.drawsPer2Frames = passes; }
   // WebGL calls in one frame: deterministic, and CPU-side driver cost scales with it
   { const gl = R.getContext(), cnt = {}, saved = {};
     for (const k in gl) if (typeof gl[k] === 'function' && k !== 'getError') { saved[k] = gl[k]; gl[k] = function (...a) { cnt[k] = (cnt[k] || 0) + 1; return saved[k].apply(gl, a); }; }

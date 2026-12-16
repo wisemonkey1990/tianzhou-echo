@@ -70,7 +70,7 @@ const waterPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), -SEA);
 function updateReflection() {
   const on = S.quality !== 'low' && !S.inShrine && camera.position.y > SEA && camera.position.y - SEA < 120;
   waterU.reflOn.value = on ? 0.9 : 0; if (!on || (reflTick++ & 1)) return;
-  mirrorCam.copy(camera); mirrorCam.position.y = 2 * SEA - camera.position.y;
+  mirrorCam.copy(camera); mirrorCam.layers.set(0); mirrorCam.position.y = 2 * SEA - camera.position.y;
   const tgt = camera.position.clone().add(camFwd); tgt.y = 2 * SEA - tgt.y; mirrorCam.up.set(0, 1, 0); mirrorCam.lookAt(tgt); mirrorCam.updateMatrixWorld(); mirrorCam.updateProjectionMatrix();
   waterU.reflMat.value.multiplyMatrices(mirrorCam.projectionMatrix, mirrorCam.matrixWorldInverse);
   obliqueNear(mirrorCam, waterPlane);
