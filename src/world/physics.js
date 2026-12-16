@@ -52,6 +52,8 @@ export async function makePhysics({ terrainH, size = 1000, n = 256 }) {
         if (t.y < -60) { pr.body.setTranslation({ x: pr.home.x, y: pr.home.y + 2, z: pr.home.z }, true); pr.body.setLinvel({ x: 0, y: 0, z: 0 }, true); }
       }
     },
+    // drop a prop for good (e.g. a smashed crate): stop syncing it and free its body
+    remove(pr) { const i = props.indexOf(pr); if (i >= 0) props.splice(i, 1); world.removeRigidBody(pr.body); },
     push(pr, vx, vz) { pr.body.wakeUp(); const v = pr.body.linvel(); pr.body.setLinvel({ x: vx, y: v.y, z: vz }, true); },
     impulse(pr, x, y, z, at) { pr.body.wakeUp(); if (at) pr.body.applyImpulseAtPoint({ x, y, z }, at, true); else pr.body.applyImpulse({ x, y, z }, true); },
   };

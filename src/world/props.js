@@ -12,7 +12,7 @@ S.phys = undefined;
 try { S.phys = await makePhysics({ terrainH }); }
 catch (e) { // physics engine unavailable (e.g. WebAssembly blocked): props stay put, game still runs
   console.warn('physics disabled', e);
-  S.phys = { props: [], addStatic() {}, remStatic() {}, addBox(mesh) { const pr = { mesh, body: { isSleeping: () => true, wakeUp() {} } }; return pr; }, step() {}, push() {}, impulse() {} };
+  S.phys = { props: [], addStatic() {}, remStatic() {}, addBox(mesh) { const pr = { mesh, body: { isSleeping: () => true, wakeUp() {} } }; return pr; }, step() {}, push() {}, impulse() {}, remove() {} };
 }
 const crates = []; S.crates = crates; // read by earlier modules
 function crateStack(cx, cz, n, rot = 0) {

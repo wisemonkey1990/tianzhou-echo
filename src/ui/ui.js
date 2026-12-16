@@ -132,7 +132,7 @@ function renderMenu() {
     ${Q.shroom ? `<div class="${Q.shroom > 1 ? 'done' : ''}"><b>汐的菌菇汤</b><br>为镜湖边的汐采集 5 个林菌。</div>` : ''}
     <div><b>浮岛宝藏</b><br>乘风塔登上浮岛，寻找先民的宝箱（已开启 ${Q.opened.length} / ${chests.length}）。</div></div>`;
   } else {
-    B.innerHTML = `<h2>暂停</h2><div class="row"><button class="btn" id="mres">继续游戏</button><button class="btn" id="msave">保存游戏</button>${S.inShrine ? '<button class="btn" id="mexit">离开试炼</button>' : ''}<button class="btn" id="mstuck">回到上一个安全点</button>${isTouch ? '<button class="btn" id="mrot">切换横屏</button>' : ''}</div>
+    B.innerHTML = `<h2>暂停</h2><div class="row"><button class="btn" id="mres">继续游戏</button><button class="btn" id="msave">保存游戏</button>${S.inShrine ? '<button class="btn" id="mexit">离开试炼</button>' : ''}<button class="btn" id="mstuck">回到上一个安全点</button>${isTouch ? '<button class="btn" id="mrot">切换横屏</button>' : ''}<button class="btn" id="mquit">保存并回到标题</button></div>
     <div class="row">视角灵敏度 <input type="range" id="sens" min="0.0008" max="0.006" step="0.0002" value="${cam.sens}"></div>
     <div class="row">音量 <input type="range" id="vol" min="0" max="1" step="0.05" value="${audio.vol}"></div>
     <div class="row">画质 <button class="btn ${S.quality === 'low' ? 'sel' : ''}" data-q="low">流畅</button><button class="btn ${S.quality === 'high' ? 'sel' : ''}" data-q="high">精美</button></div>
@@ -140,6 +140,7 @@ function renderMenu() {
     $('#mres').onclick = closePanels; $('#msave').onclick = () => { fn.saveGame(); toast('已保存'); };
     if ($('#mexit')) $('#mexit').onclick = () => { closePanels(); exitShrine(); };
     if ($('#mrot')) $('#mrot').onclick = () => { toggleLandscape(); closePanels(); };
+    $('#mquit').onclick = () => { fn.saveGame(); try { if (document.fullscreenElement) document.exitFullscreen(); } catch (_) {} location.reload(); }; // title screen offers 继续游戏
     $('#mstuck').onclick = () => { closePanels(); if (S.inShrine) P.pos.copy(S.inShrine.start); else P.pos.copy(P.lastSafe); P.state = 'ground'; P.vel.set(0, 0, 0); };
     $('#sens').oninput = (e) => (cam.sens = +e.target.value); $('#vol').oninput = (e) => audio.setVol(+e.target.value);
     B.querySelectorAll('[data-q]').forEach((b) => (b.onclick = () => { perf.userSet = true; S.renderScale = 1; fn.setQuality(b.dataset.q); renderMenu(); }));
