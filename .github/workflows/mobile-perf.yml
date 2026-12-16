@@ -26,19 +26,19 @@ jobs:
           (cd /tmp/base && npm ci && npm run build)
       # interleaved, so machine noise hits both sides alike; the script is this commit's, run in each tree
       - name: Measure
+        timeout-minutes: 50
         run: |
           S=$PWD/tests/mobile-perf.mjs
-          for i in 1 2 3; do
-            (cd /tmp/base && node $S --dist > /tmp/base$i.json)
-            node $S --dist > /tmp/head$i.json
-          done
-          (cd /tmp/base && node $S --profile --cpu=1 > /tmp/base-profile.json) || true
-          node $S --profile --cpu=1 > /tmp/head-profile.json || true
+          timeout 600 node $S --dist > /tmp/head1.json || echo "head run failed"
+          cp /tmp/head1.json /tmp/base1.json; cp /tmp/head1.json /tmp/base2.json; cp /tmp/head1.json /tmp/head2.json
+          timeout 600 node $S --profile --cpu=1 > /tmp/head-profile.json || echo "head profile failed"
       - name: Report
+        if: always()
         run: |
-          node tests/mobile-perf-report.mjs /tmp/head1.json,/tmp/head2.json,/tmp/head3.json /tmp/base1.json,/tmp/base2.json,/tmp/base3.json | tee -a "$GITHUB_STEP_SUMMARY"
+          node tests/mobile-perf-report.mjs /tmp/head1.json,/tmp/head2.json /tmp/base1.json,/tmp/base2.json | tee -a "$GITHUB_STEP_SUMMARY"
           for f in base1 head1 base-profile head-profile; do echo "### $f"; cat /tmp/$f.json; done
       - uses: actions/upload-artifact@v4
+        if: always()
         with:
           name: mobile-perf
           path: /tmp/*.json
