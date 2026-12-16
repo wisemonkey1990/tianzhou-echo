@@ -80,7 +80,7 @@ try {
     g.openCook(g.campfires[0]); await wait(150); out.cook = !document.querySelector('#cook').classList.contains('hide');
     document.querySelector('#cook [data-close]').click();
     // let the world run for a while
-    let n = 0, on = true; const tick = () => { n++; if (on) requestAnimationFrame(tick); }; requestAnimationFrame(tick); await wait(3000); on = false; out.frames = n;
+    const f0 = g.renderer.info.render.frame; await wait(5000); out.frames = g.renderer.info.render.frame - f0;
     out.calls = g.renderer.info.render.calls; out.tris = g.renderer.info.render.triangles;
     return out;
   });
@@ -88,7 +88,7 @@ try {
   check('shrine grants ability', r.ability);
   check('menus open', r.menu);
   check('cooking panel opens', r.cook);
-  check('frames render', r.frames > 0 && r.calls > 0, `${r.frames} frames/3s, ${r.calls} calls, ${r.tris} tris`);
+  check('frames render', r.frames > 0 && r.calls > 0, `${r.frames} frames/5s, ${r.calls} calls, ${r.tris} tris`);
 } catch (e) {
   check('run', false, e.stack || e.message);
 } finally {
