@@ -55,7 +55,7 @@ function updateArrows(dt) {
       }
       if (!hit && hitBreakables(a.pos, 0.15, null, 2, a.pos.clone().sub(a.vel))) hit = true;
       if (hit) { if (a.el) applyElement(a.pos, a.el, 1.3); scene.remove(a.m); arrows.splice(i, 1); break; }
-      if (S.inShrine && S.inShrine.targets) { const tg = S.inShrine.targets.find((t) => !t.lit && t.m.position.distanceTo(a.pos) < 1.1); if (tg) { tg.lit = true; tg.m.material.color.set(0xffd36b); audio.sfx('chest'); emit(a.pos, 16, 0xffd36b, 3, 0.5, 0.3); toast(`靶心命中（${S.inShrine.targets.filter((t) => t.lit).length}/3）`); scene.remove(a.m); arrows.splice(i, 1); break; } }
+      if (S.inShrine && S.inShrine.targets) { const tg = S.inShrine.targets.find((t) => !t.lit && t.m.position.distanceTo(a.pos) < 1.1); if (tg) { tg.lit = true; tg.m.material.color.set(0xffd36b); audio.sfx('chest'); emit(a.pos, 16, 0xffd36b, 3, 0.5, 0.3); toast(`靶心命中（${S.inShrine.targets.filter((t) => t.lit).length}/${S.inShrine.targets.length}）`); scene.remove(a.m); arrows.splice(i, 1); break; } }
       if (pointSolid(a.pos.x, a.pos.y, a.pos.z)) { a.stuck = true; a.life = 6; audio.sfx('thunk'); if (a.el) { applyElement(a.pos, a.el, 1.3); a.el = null; } break; }
     }
     if (a.el && TRAIL[a.el] && Math.random() < 0.7) emit(a.pos, 1, TRAIL[a.el][Math.random() < 0.5 ? 0 : 1], 0.6, 0.35, 0.3, a.el === 'fire' ? -2 : 0);

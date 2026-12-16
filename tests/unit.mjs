@@ -2,6 +2,8 @@
 // Usage: node tests/unit.mjs
 import { EL, IGNITE_DELAY, MATS, clearElem, conducts, elemActive, fireReach, hitElem, newElem, stepElem } from '../src/sim/elements.js';
 import { ARROW_FUSE, FUSE, WEAPONS, WEAPON_DROPS, fuse, gainWeapon, loseWeapon, maxDur, newGear, syncGear, unbreakable, wear, weaponDmg, weaponEl } from '../src/sim/gear.js';
+import { CHASMS, DARK_CELL, DARK_R, FORTS, NEW_SHRINES, ROOTS, ROOT_LIGHT, SEEDS, SHRINE_TOTAL, SKY_ISLES, SKY_TOWER, darkCellsNear, darkSight, glideDrop, nearestRoot, seedReward, zoneWant } from '../src/sim/atlas.js';
+import { SQUAD, alive, callDelays, flankAngle, flankPoint, makeSquad, pickAttackers } from '../src/sim/squad.js';
 import { SAVE_KEY, SAVE_KEY_V1, SAVE_VERSION, migrate, normalize, packSave, readSave, versionOf } from '../src/game/save-format.js';
 
 let failed = 0, n = 0;
@@ -184,6 +186,66 @@ const V1 = {
   eq('gear survives a save round trip', m.p.gear, s.gear);
   eq('arrow material survives a save round trip', m.p.arrowFuse, 'lotus');
   eq('a bad arrow material is dropped', normalize({ p: { arrowFuse: 'horn' } }, DEF, KNOWN).p.arrowFuse, null);
+}
+
+// ---------- the wider world (stage 2) ----------
+{
+  const OLD = [[0, -130, 215], [1, -285, -40], [2, 70, -275], [3, 285, 295], [4, 60, 110], [5, -200, -150], [6, 175, -20], [7, -70, -110], [8, 300, 40]];
+  const all = [...OLD, ...NEW_SHRINES.map((s) => [s.id, s.x, s.z])];
+  eq('21 trials with ids 0..20', all.map((a) => a[0]), Array.from({ length: 21 }, (_, i) => i));
+  eq('SHRINE_TOTAL counts them', SHRINE_TOTAL, 21);
+  check('trial interiors do not overlap', NEW_SHRINES.every((s, i) => s.ox >= 4800 && (!i || s.ox - NEW_SHRINES[i - 1].ox >= 300)));
+  let near = 1e9; for (let i = 0; i < all.length; i++) for (let j = i + 1; j < all.length; j++) near = Math.min(near, Math.hypot(all[i][1] - all[j][1], all[i][2] - all[j][2]));
+  check('trials stand at least 40 m apart', near >= 40, `closest ${near.toFixed(1)}`);
+  const pts = [...all.map((a) => [a[1], a[2]]), ...SEEDS.filter((s) => s.x !== undefined && s.kind !== 'ring' && s.kind !== 'dark').map((s) => [s.x, s.z]), ...FORTS.map((f) => [f.x, f.z]), ...CHASMS.map((c) => [c.x, c.z]), [SKY_TOWER.x, SKY_TOWER.z]];
+  check('everything stays inside the world edge (490)', pts.every(([x, z]) => Math.hypot(x, z) < 470));
+  check('nothing new builds at the start (-60, 128)', [...NEW_SHRINES.map((s) => [s.x, s.z, 110]), ...FORTS.map((f) => [f.x, f.z, 140]), ...CHASMS.map((c) => [c.x, c.z, 120]), [SKY_TOWER.x, SKY_TOWER.z, 200], ...SKY_ISLES.map((i) => [i.x, i.z, 240]), ...SEEDS.filter((s) => s.kind === 'stack' || s.kind === 'rock').map((s) => [s.x, s.z, 50])].every(([x, z, r]) => Math.hypot(x + 60, z - 128) > r));
+  const I = Object.fromEntries(SKY_ISLES.map((i) => [i.id, i]));
+  const land = (from, top, to) => top - glideDrop(from, to) - to.y;
+  check('the tower reaches 云阙 i1 by glider', land({ ...SKY_TOWER, r: 0 }, SKY_TOWER.top, I.i1) > 5);
+  for (const [a, b] of [['i1', 'i2'], ['i1', 'i4'], ['i2', 'i3'], ['i3', 'i5']]) check(`glide ${a} → ${b}`, land(I[a], I[a].vent || I[a].y, I[b]) > 5);
+  check('the sky trial stands on i3', NEW_SHRINES.some((s) => s.sky === 'i3' && I.i3.x === s.x && I.i3.z === s.z));
+  for (const r of SEEDS.filter((s) => s.kind === 'ring')) {
+    const a = I[r.from], b = I[r.to], off = Math.abs((b.x - a.x) * (a.z - r.z) - (a.x - r.x) * (b.z - a.z)) / Math.hypot(b.x - a.x, b.z - a.z);
+    const at = Math.hypot(r.x - a.x, r.z - a.z) - a.r, hi = (a.vent || a.y) - glideDrop({ x: a.x, z: a.z }, { x: r.x, z: r.z }) + (a.r / 10) * 2.6, lo = a.y - (at / 10) * 2.6;
+    check(`ring ${r.id} lies on the glide from ${r.from} to ${r.to}`, off < 2 && r.y <= hi + 1 && r.y >= lo - 1, `y ${r.y}, glide ${lo.toFixed(0)}..${hi.toFixed(0)}`);
+  }
+  eq('30 星籽 with unique ids', [SEEDS.length, new Set(SEEDS.map((s) => s.id)).size], [30, 30]);
+  eq('no reward for most seeds', [seedReward(0), seedReward(3)], [null, null]);
+  check('every 5th seed: stamina', seedReward(5).maxSt === 10 && !seedReward(5).maxHp);
+  check('every 10th seed: a heart', seedReward(10).maxHp === 4 && seedReward(30).maxHp === 4);
+  eq('zones build inside r', [zoneWant(99, false, 100), zoneWant(101, false, 100)], [true, false]);
+  eq('built zones stay until 1.3 r', [zoneWant(120, true, 100), zoneWant(131, true, 100)], [true, false]);
+  check('the dark is short-sighted', darkSight(0, 0, []) === 34);
+  check('a lit root pushes the dark back', darkSight(ROOTS[0].x, ROOTS[0].z, [true]) > 200 && darkSight(ROOTS[0].x + ROOT_LIGHT + 1, ROOTS[0].z, [true]) === 34);
+  check('a root only helps when lit', darkSight(ROOTS[1].x, ROOTS[1].z, [true]) === 34);
+  check('every chasm lands by a root', CHASMS.every((c) => { const r = nearestRoot(c.x, c.z); return Math.hypot(r.x - c.x, r.z - c.z) < 1; }));
+  check('roots lie inside the cavern', ROOTS.every((r) => Math.hypot(r.x, r.z) < DARK_R - 10));
+  const cells = darkCellsNear(0, 0);
+  check('floor cells around the hero', cells.includes('0,0') && cells.includes('-1,-1') && cells.length >= 9 && cells.length <= 25);
+  check('no floor cells past the cavern edge', darkCellsNear(DARK_R + 400, 0).length === 0);
+  check('cells are DARK_CELL wide', darkCellsNear(DARK_CELL * 0.5, DARK_CELL * 0.5, 10).length === 1);
+  check('forts carry a squad, a tower guard and loot', FORTS.every((f) => f.squad.length >= 3 && f.tower && f.loot));
+}
+{
+  const ms = [1, 2, 3, 4].map((i) => ({ i, type: 'mist', alive: true }));
+  const sq = makeSquad(ms, ms[0]);
+  check('squad members know their squad', ms.every((m) => m.squad === sq) && ms[0].leader);
+  const cd = callDelays(sq, ms[1]);
+  check('the call reaches the others, one after another', cd.length === 3 && cd.every(([m], i) => m !== ms[1] && (i === 0 || cd[i][1] > cd[i - 1][1])));
+  check('the leader calls quicker', callDelays(sq, ms[0])[0][1] < callDelays(sq, ms[1])[0][1]);
+  const d = ms.map((m, i) => [m, 10 - i]);
+  eq('the nearest two may swing', pickAttackers(d).map((m) => m.i), [4, 3]);
+  const d2 = [[ms[0], 4], [ms[1], 3], [ms[2], 8], [ms[3], 2]];
+  eq('without holders the nearest swing', pickAttackers(d2).map((m) => m.i).sort(), [2, 4]);
+  eq('holders keep their turn while close', pickAttackers(d2, [ms[2]]).map((m) => m.i).sort(), [3, 4]);
+  check('archers never take a melee turn', !pickAttackers([[{ type: 'archer' }, 1], ...d]).some((m) => m.type === 'archer'));
+  check('one waiting member faces the hero head on', flankAngle(0, 1, 0.5) === 0.5);
+  const a = [0, 1, 2].map((i) => flankAngle(i, 3, 0));
+  check('waiting members spread around the hero', a[0] < a[1] && a[1] < a[2] && Math.abs(a[1]) < 1e-9);
+  const p = flankPoint(5, 5, 0, 1, 0);
+  check('flank point sits on the ring', Math.abs(Math.hypot(p.x - 5, p.z - 5) - SQUAD.ring) < 1e-9);
+  ms[2].alive = false; eq('alive() skips the fallen', alive(sq).length, 3);
 }
 
 console.log(failed ? `✗ ${failed} of ${n} unit checks failed` : `✓ ${n} unit checks passed`);

@@ -168,6 +168,69 @@ try {
   check('缀合 holds a plank and bonds it to another', st1.held && st1.bonded, JSON.stringify(st1));
   check('a burnt plank drops its bond', st1.burnt, JSON.stringify(st1));
 
+  // stage 2: new trials build when you come near, the dark layer, 星籽, camps that fight as a squad
+  const st2 = await page.evaluate(async () => {
+    const g = window.__game, P = g.P, W = g.world2, out = {}, wait = (ms) => new Promise((r) => setTimeout(r, ms));
+    const go = (x, z) => { P.pos.set(x, g.terrainH(x, z) + 0.2, z); P.vel.set(0, 0, 0); W.updateFrontier(1, 0); };
+    const built = (id) => !!W.zones.find((z) => z.id === id)?.built;
+    const clearDlg = () => { g.dlg.q = []; g.dlg.open = false; document.querySelector('#dialog').classList.add('hide'); };
+    out.lazy = W.zones.length > 60 && !built('shrine15') && !W.zones.some((z) => z.layer === 'dark' && z.built);
+    // a duel trial: its doorway builds nearby, inside the foes come out, beating them shows the core
+    const duel = W.NEW_SHRINES.find((s) => s.id === 15);
+    go(duel.x, duel.z + 9); out.door = built('shrine15') && g.interactables.some((i) => i.label.includes(duel.name));
+    g.enterShrine(duel); await wait(1500); clearDlg();
+    const foes = g.enemies.filter((e) => e.shrine === duel && e.alive);
+    out.duelFoes = foes.length; for (const e of foes) W.killEnemy(e);
+    out.duelOrb = !!duel.orb?.visible;
+    g.exitShrine(); await wait(1500);
+    go(300, -300); out.dropped = !built('shrine15') && !duel.gem.isMesh;
+    // a burn trial gives fire peppers and has wooden barricades
+    const burn = W.NEW_SHRINES.find((s) => s.id === 12);
+    go(burn.x, burn.z + 9); g.P.inv.pepper = 0; g.enterShrine(burn); await wait(1500); clearDlg();
+    out.burn = burn.walls?.length === 2 && g.P.inv.pepper >= 3 && W.inShrine() === burn;
+    g.exitShrine(); await wait(1500);
+    // the dark layer: jump into a chasm, the floor builds under you, wake a root and ride it back up
+    const c = W.CHASMS[0]; go(c.x + 3, c.z + 3);
+    out.chasm = built('chasm-' + c.id) && g.interactables.some((i) => i.label.includes(c.name));
+    g.fn.enterDark(c); await wait(1500); clearDlg();
+    out.inDark = W.inShrine() === W.DARK && W.zones.some((z) => z.layer === 'dark' && z.built);
+    g.sim(60, 1 / 60); out.onFloor = P.pos.y > -2 && P.pos.y < 3;
+    out.darkFoes = g.enemies.filter((e) => e.shrine === W.DARK).length;
+    out.fogNear = g.scene.fog.far < 60;
+    const wake = g.interactables.find((i) => i.label.startsWith('唤醒萤根') && Math.hypot(i.pos.x - P.pos.x, i.pos.z - P.pos.z) < 6);
+    if (wake) wake.act(); out.root = g.Q.roots[0] === true;
+    for (let i = 0; i < 120; i++) W.updateDark(); out.fogLifts = g.scene.fog.far > 60;
+    const up = g.interactables.find((i) => i.label === '顺着萤根回到地面' && i.cond() && Math.hypot(i.pos.x - P.pos.x, i.pos.z - P.pos.z) < 6);
+    if (up) up.act(); await wait(1500);
+    out.back = !W.inShrine() && Math.hypot(P.pos.x - c.x, P.pos.z - c.z) < 12 && W.zones.every((z) => z.layer !== 'dark' || !z.built);
+    // 星籽: one on a stone stack, one inside a rock that breaks after two swings
+    const n0 = Object.keys(g.Q.seedGot).length, s0 = W.SEEDS.find((s) => s.id === 's0'), s1 = W.SEEDS.find((s) => s.id === 's1');
+    go(s0.x + 4, s0.z); const o0 = W.live.seeds.find((o) => o.id === 's0');
+    if (o0) { P.pos.set(o0.x, o0.y - 0.9, o0.z); W.updateFrontier(0.016, 0); }
+    out.seedStack = !!g.Q.seedGot.s0;
+    go(s1.x, s1.z + 3); const rock = W.live.rocks.find((r) => Math.hypot(r.x - s1.x, r.z - s1.z) < 1);
+    P.yaw = 0; // facing -z, towards the rock
+    out.rockHolds = !!rock && g.fn.hitRocks(P.pos, 0, -1) && rock.hp === 1;
+    g.fn.hitRocks(P.pos, 0, -1); const o1 = W.live.seeds.find((o) => o.id === 's1');
+    if (o1) { P.pos.set(o1.x, o1.y - 0.9, o1.z); W.updateFrontier(0.016, 0); }
+    out.seedRock = rock?.hp === 0 && !!g.Q.seedGot.s1 && Object.keys(g.Q.seedGot).length === n0 + 2 && g.Q.seeds === n0 + 2;
+    // a fortified camp: a squad with a tower archer; one waking calls the rest; clearing it unlocks the chest
+    const f = W.FORTS.find((x) => x.id === 'f1'); go(f.x, f.z + 40);
+    const sq = W.squads.find((q) => q.fort === f);
+    out.fort = built('fort-f1') && !!sq && sq.members.length === f.squad.length + 1 && sq.members.some((m) => m.post) && !!sq.leader;
+    if (sq) {
+      W.damageEnemy(sq.members[1], 1, P.pos);
+      out.called = sq.alerted && sq.members.filter((m) => m !== sq.members[1] && m.callT !== undefined).length >= 2;
+      const ch = g.interactables.find((i) => i.label === '打开宝箱' && Math.hypot(i.pos.x - f.x, i.pos.z - f.z) < 1);
+      out.chestLocked = !!ch && !ch.cond();
+      for (const m of sq.members) if (m.alive) W.killEnemy(m);
+      out.cleared = g.Q.camps.f1 === true && !!ch && ch.cond();
+    }
+    return out;
+  });
+  for (const [k, name] of [['lazy', 'nothing new is built at the start'], ['door', 'a new trial builds its doorway nearby'], ['duelFoes', 'a duel trial sends out its foes'], ['duelOrb', 'beating them shows the core'], ['dropped', 'the doorway goes again far away'], ['burn', 'a burn trial: barricades and peppers'], ['chasm', 'a chasm builds nearby'], ['inDark', 'jumping in reaches the dark layer'], ['onFloor', 'the dark floor holds the hero'], ['fogNear', 'the dark is dark'], ['root', 'a root wakes'], ['fogLifts', 'a lit root lifts the dark'], ['back', 'a lit root leads back up and the dark floor goes'], ['seedStack', '星籽 on a stone stack'], ['rockHolds', 'a seed rock takes two swings'], ['seedRock', '星籽 inside a rock'], ['fort', 'a camp builds with its squad and tower archer'], ['called', 'one foe waking calls the squad'], ['cleared', 'clearing the camp unlocks its chest']]) check(name, k === 'duelFoes' ? st2[k] === 3 : !!st2[k], JSON.stringify(st2));
+  check('the dark layer has its foes', st2.darkFoes === 11, JSON.stringify(st2));
+
   // save format v2: an old v1 save loads, is rewritten as v2, and the v1 copy stays as a backup
   const sv = await page.evaluate(() => {
     const g = window.__game, P = g.P;

@@ -39,6 +39,9 @@ import './combat/boss.js';
 import './game/npc.js';
 import './game/items.js';
 import './game/shrine-flow.js';
+import './world/zones.js';
+import './world/frontier.js';
+import './world/darklayer.js';
 import './ui/ui.js';
 import './game/daynight.js';
 import './game/save.js';
@@ -75,13 +78,17 @@ import { owl, pm } from './player/player.js';
 import { act, keys, pbt, pollPad, pressed } from './player/input.js';
 import { cam, updateCamera } from './player/camera.js';
 import { updatePlayer } from './player/locomotion.js';
-import { enemies, respawnEnemies, updateEnemies } from './combat/enemies.js';
+import { damageEnemy, enemies, killEnemy, respawnEnemies, squads, updateEnemies } from './combat/enemies.js';
 import { arrows, shootArrow, updateArrows } from './combat/arrows.js';
 import { blocks, bonds, takeHold, release, updateAbility, useAbility } from './combat/abilities.js';
 import { boss, updateBoss } from './combat/boss.js';
 import { npcs, say, updateDialog } from './game/npc.js';
 import { openCook } from './game/items.js';
 import { completeShrine, enterShrine, exitShrine } from './game/shrine-flow.js';
+import { zones } from './world/zones.js';
+import { live as frontierLive, updateFrontier } from './world/frontier.js';
+import { DARK, updateDark } from './world/darklayer.js';
+import { CHASMS, FORTS, NEW_SHRINES, SEEDS } from './sim/atlas.js';
 import { openMenu, renderHUD, renderStam, updateDmg, updateInteract, updatePickups, updateRegion } from './ui/ui.js';
 import { updateDay } from './game/daynight.js';
 import { hasSave, loadGame, saveGame } from './game/save.js';
@@ -119,7 +126,7 @@ function frame(now) {
         updatePlayer(dt); updateAbility(dt); updateInteract();
       }
       if (!dlg.open) { updateEnemies(dt); updateBoss(dt); }
-      updateArrows(dt); updatePickups(dt); updatePuzzles(dt, now / 1000); updateProps(dt); updateTimber(dt); updateElements(dt); updateHouses(dt); updateLamps(dt); updateBreakables(dt); life.update(dt, now / 1000);
+      updateArrows(dt); updatePickups(dt); updatePuzzles(dt, now / 1000); updateProps(dt); updateTimber(dt); updateFrontier(dt, now / 1000); updateDark(); updateElements(dt); updateHouses(dt); updateLamps(dt); updateBreakables(dt); life.update(dt, now / 1000);
       updateCamera(wdt); updateDay(dt); updateRegion();
       slowT += dt; if (slowT > 5) { slowT = 0; respawnEnemies(); audio.combat = enemies.some((e) => e.alive && e.m.visible && (e.state === 'chase' || e.state === 'windup' || e.state === 'attack') && e.pos.distanceTo(P.pos) < 35); }
       saveT += dt; if (saveT > 30) { saveT = 0; if (P.state === 'ground') saveGame(); }
@@ -170,4 +177,4 @@ if (canTouch) { const obs = new MutationObserver(() => { const tc = $('#tc'); if
 $('#loading').textContent = '正在准备画面……';
 (renderer.compileAsync ? renderer.compileAsync(scene, camera) : Promise.resolve()).catch(() => {}).finally(() => { $('#loading').textContent = '世界已生成'; });
 requestAnimationFrame(frame);
-window.__game = { camera, scene, updateReflection, T, dayNight, breakables, nearCols, houses, pm, crates, phys: S.phys, perf, post: () => S.post, updatePuzzles, interactables, arrowsL: arrows, shootArrow, renderer, setQuality, sim: (n, dt) => { for (let i = 0; i < n; i++) { updatePlayer(dt); updateAbility(dt); pressed.clear(); } },  exitShrine, blocks, updraftsL: updrafts, P, Q, keys, pressed, cam, act, useAbility, openMenu, openCook, campfires, say, dlg,  enemies, SHRINES, enterShrine, completeShrine, boss, CROWN, axleDraft: AXLE_DRAFT, startGame, terrainH, things, applyElement, igniteGrass, isInFire, grassFires, updateElements, save: { loadGame, saveGame, hasSave }, fn, bond: { parts, bonds, hold: takeHold, release, updateTimber } };
+window.__game = { camera, scene, updateReflection, T, dayNight, breakables, nearCols, houses, pm, crates, phys: S.phys, perf, post: () => S.post, updatePuzzles, interactables, arrowsL: arrows, shootArrow, renderer, setQuality, sim: (n, dt) => { for (let i = 0; i < n; i++) { updatePlayer(dt); updateAbility(dt); pressed.clear(); } },  exitShrine, blocks, updraftsL: updrafts, P, Q, keys, pressed, cam, act, useAbility, openMenu, openCook, campfires, say, dlg,  enemies, SHRINES, enterShrine, completeShrine, boss, CROWN, axleDraft: AXLE_DRAFT, startGame, terrainH, things, applyElement, igniteGrass, isInFire, grassFires, updateElements, save: { loadGame, saveGame, hasSave }, fn, bond: { parts, bonds, hold: takeHold, release, updateTimber }, world2: { zones, live: frontierLive, NEW_SHRINES, CHASMS, FORTS, SEEDS, DARK, squads, updateFrontier, updateDark, damageEnemy, killEnemy, inShrine: () => S.inShrine } };
