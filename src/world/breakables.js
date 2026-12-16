@@ -86,7 +86,7 @@ function updateBreakables(dt) {
   if (P.state === 'roll') hitBreakables(P.pos.clone().setY(P.pos.y + 0.4), 0.6, null, 1, P.pos);
 }
 function breakCrate(c) {
-  c.broken = true; scene.remove(c.mesh); remCol(c.col); if (S.phys.world) S.phys.world.removeRigidBody(c.body);
+  c.broken = true; scene.remove(c.mesh); remCol(c.col); S.phys.remove(c);
   breakObj({ kind: 'crate', g: new THREE.Group(), pos: c.mesh.position.clone().setY(c.mesh.position.y - 0.5), r: 0.6, h: 1, color: 0xa07a4a }, P.pos);
   S.crates.splice(S.crates.indexOf(c), 1);
 }

@@ -95,12 +95,15 @@ function adaptQuality(rawDt) {
   if (fps < 40 && S.quality === 'high') { setQuality('low'); toast('已自动切换为流畅画质'); }
   else if (fps < 28 && S.quality === 'low' && S.renderScale > 0.6) { S.renderScale = Math.max(0.6, S.renderScale - 0.15); setQuality('low'); }
 }
+let frameErrors = 0;
+function reportFrameError(e) { if (frameErrors++ < 3) console.error('frame update failed', e); }
 function frame(now) {
   requestAnimationFrame(frame);
   const rawDt = (now - last) / 1000; let dt = Math.min(0.05, rawDt); last = now;
   if (S.gameOn && !uiOpen()) adaptQuality(rawDt);
   pollPad();
   const wdt = dt;
+  try {
   if (S.gameOn) {
     if (!uiOpen()) {
       if (pbt(9)) openMenu('sys'); if (pbt(8)) openMenu('map');
@@ -123,6 +126,7 @@ function frame(now) {
     camera.position.set(cx, terrainH(cx, cz) + 30, cz); camera.lookAt(-30, 40, 60); updateDay(0.002 / 1);
     pm.root.position.copy(P.pos); owl.position.set(P.pos.x + 1, P.pos.y + 2.5, P.pos.z);
   }
+  } catch (e) { reportFrameError(e); } // keep drawing so one failing update can't freeze or blank the screen
   // world anim
   const tt = now / 1000;
   waterU.time.value = tt; grassU.time.value = tt; windU.value = tt; windMat.uniforms.time.value = tt;

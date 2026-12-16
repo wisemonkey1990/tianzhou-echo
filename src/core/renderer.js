@@ -24,7 +24,10 @@ const camera = new THREE.PerspectiveCamera(60, VW() / VH(), 0.1, 2200);
 camera.layers.enable(1); // layer 1: drawn normally but left out of the water reflection (see render/tune.js)
 S.post = null;
 function onResize() { renderer.setSize(VW(), VH()); camera.aspect = VW() / VH(); camera.updateProjectionMatrix(); S.post && S.post.setSize(VW(), VH(), renderer.getPixelRatio()); }
-addEventListener('resize', () => { if (forcedRot && innerWidth > innerHeight) setForcedRot(false); onResize(); });
+function onViewportChange() { if (forcedRot && innerWidth > innerHeight) setForcedRot(false); onResize(); }
+addEventListener('resize', onViewportChange);
+// some phones fire resize before the new size is known; look again once the rotation has settled
+addEventListener('orientationchange', () => { setTimeout(onViewportChange, 350); setTimeout(onViewportChange, 900); });
 function setForcedRot(on) { forcedRot = on; document.documentElement.classList.toggle('rot', on); onResize(); }
 async function goLandscape() {
   if (innerWidth > innerHeight) { if (forcedRot) setForcedRot(false); return; }
