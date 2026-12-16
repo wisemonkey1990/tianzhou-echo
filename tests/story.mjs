@@ -5,6 +5,7 @@
 //   stage 3  ride the 天风之柱 updraft and glide onto 天轴之冠
 //   stage 4  defeat 蚀心 and click through the ending            Q.main 2 → 3
 //   then reload once more and check the finished save loads.
+// Drawing is switched off (the smoke test covers it) so the game loop runs at full speed.
 // The test moves the player between places directly, presses E to interact, swings the sword
 // through the normal input path, and keeps the player's hearts full during fights: it checks that
 // the story can be completed in order, not how hard the fights are.
@@ -81,6 +82,9 @@ const Q = () => ev(() => JSON.parse(JSON.stringify(window.__game.Q)));
 
 async function boot() {
   await until(() => document.querySelector('#loading')?.textContent === '世界已生成', null, 180000, 'world generation');
+  // Software rendering in CI draws well under one frame a second, and the game updates once per frame.
+  // Drawing is covered by the smoke test, so skip it here and let the game loop run at full speed.
+  await ev(() => { const g = window.__game; g.renderer.render = () => {}; g.perf.userSet = true; });
 }
 // walk up to something and press E; `done` says when the interaction took effect
 async function interact(label, done, what) {
@@ -90,7 +94,7 @@ async function interact(label, done, what) {
     if (ok === false && i === 4) throw new Error('could not stand next to: ' + label);
     await page.waitForTimeout(150);
     await page.keyboard.press('KeyE');
-    try { await until(done, null, 4000, what); return; } catch (_) { /* the frame may have missed the key; try again */ }
+    try { await until(done, null, 6000, what); return; } catch (_) { /* the frame may have missed the key; try again */ }
   }
   throw new Error('interaction had no effect: ' + what);
 }
