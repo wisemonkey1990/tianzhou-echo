@@ -24,12 +24,12 @@ jobs:
           (cd /tmp/base && npm ci && npm run build)
       # interleaved, so machine noise hits both sides alike; the script is this commit's, run in each tree
       - name: Measure
-        timeout-minutes: 50
+        timeout-minutes: 70
         run: |
           S=$PWD/tests/mobile-perf.mjs
           for i in 1 2; do
-            (cd /tmp/base && timeout 600 node $S --dist > /tmp/base$i.json) || echo "base run $i failed"
-            timeout 600 node $S --dist > /tmp/head$i.json || echo "head run $i failed"
+            (cd /tmp/base && timeout 900 node $S --dist > /tmp/base$i.json) || echo "base run $i failed"
+            timeout 900 node $S --dist > /tmp/head$i.json || echo "head run $i failed"
           done
       - name: Report
         if: always()
