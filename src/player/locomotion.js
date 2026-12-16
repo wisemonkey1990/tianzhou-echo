@@ -14,7 +14,7 @@ import { act, down, pad } from './input.js';
 import { cam } from './camera.js';
 
 // ---------- player update ----------
-Object.assign(fn, { wishDir }); // called from earlier modules
+Object.assign(fn, { wishDir, hurt }); // called from earlier modules
 S.inShrine = null;
 const G = 25;
 function inUpdraft(p) {

@@ -98,6 +98,46 @@ try {
   check('menus open', r.menu);
   check('cooking panel opens', r.cook);
   check('frames render', r.frames > 0 && r.calls > 0, `${r.frames} frames/5s, ${r.calls} calls, ${r.tris} tris`);
+
+  // elements: fire spreads to wood, grass fire lifts an updraft, ice holds an enemy, an arrow catches fire
+  const el = await page.evaluate(() => {
+    const g = window.__game, out = {}, V = g.P.pos.constructor, step = (n, dt = 0.1) => { for (let i = 0; i < n; i++) g.updateElements(dt); };
+    const cf = g.campfires[0];
+    out.campfireHot = g.isInFire(new V(cf.x, cf.y + 0.6, cf.z)) && !g.isInFire(new V(cf.x + 5, cf.y + 0.6, cf.z));
+    const crate = g.things.find((t) => t.kind === 'crate' && !t.gone()), n0 = g.crates.length;
+    g.applyElement(new V(crate.pos.x, crate.pos.y, crate.pos.z), 'fire', 0.3);
+    out.crateLit = crate.el.fire > 0;
+    step(90); out.crateBurnt = crate.gone() && g.crates.length < n0;
+    const pot = g.things.find((t) => t.kind === 'pot' && !t.gone());
+    g.applyElement(new V(pot.pos.x, pot.pos.y + 0.3, pot.pos.z), 'fire', 0.2); out.potFireproof = pot.el.fire === 0 && !pot.gone();
+    // grass: find a grassy spot near the start and set it alight
+    const d0 = g.updraftsL.length; let fire = null;
+    for (let r = 4; r < 120 && !fire; r += 4) for (let a = 0; a < 6.28 && !fire; a += 0.5) fire = g.igniteGrass(-52 + Math.cos(a) * r, 120 + Math.sin(a) * r);
+    out.grassLit = !!fire;
+    if (fire) { out.heatDraft = g.updraftsL.length === d0 + 1; step(35); out.grassSpread = fire.r > 4; }
+    // ice on an enemy (made visible here so it counts as in play)
+    const e = g.enemies.find((x) => x.alive && !x.shrine); const vis = e.m.visible; e.m.visible = true;
+    g.applyElement(new V(e.pos.x, e.pos.y + 1, e.pos.z), 'ice', 1); out.enemyFrozen = e.el.frozen > 0;
+    e.m.visible = vis; e.el.frozen = 0;
+    return out;
+  });
+  check('campfire is a fire source', el.campfireHot);
+  check('fire lights a crate and burns it away', el.crateLit && el.crateBurnt, JSON.stringify(el));
+  check('clay pots do not burn', el.potFireproof);
+  check('grass fire spreads and lifts an updraft', el.grassLit && el.heatDraft && el.grassSpread, JSON.stringify(el));
+  check('ice freezes an enemy', el.enemyFrozen);
+
+  // save format v2: an old v1 save loads, is rewritten as v2, and the v1 copy stays as a backup
+  const sv = await page.evaluate(() => {
+    const g = window.__game, P = g.P;
+    const v1 = { p: { pos: [P.pos.x + 2, P.pos.y, P.pos.z], hp: 7, maxHp: 12, maxSt: 120, inv: { apple: 4 }, foods: [], arrows: 17, weapons: ['travel', 'gale'], weapon: 'gale', abil: [true, false, false], sel: 0 }, q: JSON.parse(JSON.stringify(g.Q)), t: 0.42 };
+    v1.q.shrines = v1.q.shrines.map((x, i) => i === 0);
+    localStorage.clear(); localStorage.setItem('tianzhou_echo_save_v1', JSON.stringify(v1));
+    const ok = g.save.loadGame();
+    let v2 = null; try { v2 = JSON.parse(localStorage.getItem('tianzhou_echo_save_v2')); } catch (_) {}
+    return { ok, v2: !!v2 && v2.v === 2, kept: !!localStorage.getItem('tianzhou_echo_save_v1'), hp: P.hp, arrows: P.arrows, weapon: P.weapon, apple: P.inv.apple, shrine0: g.Q.shrines[0] };
+  });
+  check('v1 save migrates to v2', sv.ok && sv.v2 && sv.kept && sv.hp === 7 && sv.arrows === 17 && sv.weapon === 'gale' && sv.apple === 4 && sv.shrine0, JSON.stringify(sv));
 } catch (e) {
   check('run', false, e.stack || e.message);
 } finally {

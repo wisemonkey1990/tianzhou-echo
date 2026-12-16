@@ -13,6 +13,9 @@ import { breakCrate, hitBreakables, nearTrees } from '../world/breakables.js';
 import { crates } from '../world/props.js';
 import { cam } from '../player/camera.js';
 import { G, hurt } from '../player/locomotion.js';
+import { WEAPONS } from '../player/player.js';
+import { EL, SHATTER_MULT, clearElem, elemDps, hitElem, newElem, stepElem } from '../sim/elements.js';
+import { applyElement, iceShell } from '../world/elemental.js';
 
 // ---------- enemies ----------
 Object.assign(fn, { meleeHit }); // called from earlier modules
@@ -29,7 +32,7 @@ function makeEnemyMesh(type) {
 function spawnEnemy(type, x, z, y, home = null) {
   const d = EDEF[type]; const m = makeEnemyMesh(type);
   const yy = y ?? groundAt(x, z, 999).h;
-  const e = { type, d, hp: d.hp, maxHp: d.hp, pos: new THREE.Vector3(x, yy, z), vel: new THREE.Vector3(), home: home || new THREE.Vector3(x, yy, z), state: 'idle', t: rand() * 3, atkT: 0, yaw: rand() * 6, m, hitT: 0, alive: true, wander: null, shrine: null };
+  const e = { type, d, hp: d.hp, maxHp: d.hp, pos: new THREE.Vector3(x, yy, z), vel: new THREE.Vector3(), home: home || new THREE.Vector3(x, yy, z), state: 'idle', t: rand() * 3, atkT: 0, yaw: rand() * 6, m, hitT: 0, alive: true, wander: null, shrine: null, el: newElem(), burnT: 0 };
   addBlob(() => e.pos, d.r * 0.9, () => e.alive && e.m.visible);
   enemies.push(e); return e;
 }
@@ -48,13 +51,44 @@ function enemyShoot(from, to, spd = 18, dmg = 3, big = false) {
 }
 function damageEnemy(e, dmg, from, kb = 6) {
   if (!e.alive) return;
+  if (e.el.frozen > 0) { // a blow on a frozen foe shatters the ice for extra damage
+    dmg *= SHATTER_MULT; e.el.frozen = 0; iceShell(e, false);
+    emit(e.pos.clone().setY(e.pos.y + 1), 18, 0xd8f4ff, 5, 0.6, 0.3, 6, e.d.r); audio.sfx('shatter');
+  }
   e.hp -= dmg; e.hitT = 0.25; e.state = 'chase'; audio.sfx('hit');
   emit(e.pos.clone().setY(e.pos.y + 1), 10, 0xffe0a0, 6, 0.4, 0.3);
   if (from) { const d = e.pos.clone().sub(from); d.y = 0; d.normalize(); e.vel.x = d.x * kb * (e.type === 'brute' ? 0.3 : 1); e.vel.z = d.z * kb * (e.type === 'brute' ? 0.3 : 1); }
   showDmg(e.pos.clone().setY(e.pos.y + 2), Math.round(dmg));
   if (e.hp <= 0) killEnemy(e);
 }
+// damage from a burning status: no knockback, no stagger
+function elemHurt(e, n) {
+  e.hp -= n; showDmg(e.pos.clone().setY(e.pos.y + 2), n);
+  if (e.hp <= 0) killEnemy(e);
+}
+// element hits on creatures near a point (world/elemental.js calls this for every element source)
+function elemActors(p, el, r, opts = {}) {
+  let n = 0;
+  for (const e of enemies) {
+    if (!e.alive || !e.m.visible) continue;
+    const cy = e.pos.y + e.d.r, dx = e.pos.x - p.x, dz = e.pos.z - p.z, rr = r + e.d.r * 0.8;
+    if (dx * dx + dz * dz > rr * rr || Math.abs(cy - p.y) > rr + 1) continue;
+    if (opts.ambient && el === EL.FIRE && e.el.fire > 0) continue;
+    // big foes shrug elements off faster
+    const ev = hitElem(e.el, 'flesh', el, (opts.power ?? 1) * (e.type === 'brute' ? 0.5 : 1));
+    if (!ev) continue; n++;
+    const c = e.pos.clone().setY(cy);
+    if (ev === 'ignite') { audio.sfx('ignite'); emit(c, 10, 0xff8a30, 3, 0.5, 0.4, -3, e.d.r); if (!opts.ambient && e.state !== 'chase') e.state = 'chase'; }
+    else if (ev === 'freeze') { audio.sfx('freeze'); emit(c, 14, 0xd8f4ff, 3, 0.5, 0.3, 1, e.d.r); e.vel.set(0, 0, 0); }
+    else if (ev === 'shock') { audio.sfx('zap'); emit(c, 12, 0xfff27a, 6, 0.25, 0.25, 0, e.d.r); }
+    else if (ev === 'thaw' || ev === 'extinguish' || ev === 'dry') emit(c, 8, 0x9aa0a8, 1.5, 0.6, 0.4, -2, e.d.r);
+    else if (ev === 'gust') { const d = Math.hypot(dx, dz) || 1, k = e.type === 'brute' ? 3 : 9; e.vel.x += (dx / d) * k; e.vel.z += (dz / d) * k; }
+  }
+  return n;
+}
+fn.elemActors = elemActors;
 function killEnemy(e) {
+  clearElem(e.el); iceShell(e, false);
   e.alive = false; e.m.visible = false; e.deadT = 0;
   emit(e.pos.clone().setY(e.pos.y + 0.8), 40, 0x9a6ad0, 5, 1.1, 0.6, -1, 1.2);
   audio.sfx('poof');
@@ -70,6 +104,9 @@ function meleeHit(dmg) {
   }
   if (S.boss.active && S.boss.alive) { const d = S.boss.core.position.distanceTo(P.pos.clone().setY(P.pos.y + 1)); if (d < 4.5 + (S.boss.stun > 0 ? 1.5 : 0)) { fn.damageBoss(dmg * (S.boss.stun > 0 ? 1.4 : 0.35)); hit = true; } }
   if (hitBreakables(P.pos.clone().setY(P.pos.y + 0.8), 2.2, { x: fx, z: fz }, 1, P.pos)) hit = true;
+  // an element blade's third swing lets its element out in front of you
+  const wel = WEAPONS[P.weapon]?.el;
+  if (wel && P.combo === 2) applyElement(new THREE.Vector3(P.pos.x + fx * 1.8, P.pos.y + 0.9, P.pos.z + fz * 1.8), wel, 1.6);
   for (const c of crates) { const m = c.mesh.position; const dx = m.x - P.pos.x, dz = m.z - P.pos.z, d = Math.hypot(dx, dz);
     if (!c.broken && d < 2.4 && Math.abs(m.y - P.pos.y - 0.6) < 1.8 && (dx * fx + dz * fz) / (d || 1) > 0.2) { c.hp = (c.hp ?? 3) - (P.combo === 2 ? 2 : 1);
       if (c.hp <= 0) breakCrate(c); else { S.phys.impulse(c, fx * dmg * 4, 6 + dmg * 0.6, fz * dmg * 4, { x: m.x, y: m.y + 0.3, z: m.z }); audio.sfx('hit'); emit(m.clone(), 6, 0xc8a070, 3, 0.4, 0.3); } hit = true; } }
@@ -89,7 +126,26 @@ function updateEnemies(dt) {
     if (S.inShrine && e.shrine !== S.inShrine) continue;
     if (!S.inShrine && e.shrine) continue;
     const dp = P.pos.clone().sub(e.pos); const dist = Math.hypot(dp.x, dp.z);
-    if (dist > 85) { e.m.visible = false; continue; } e.m.visible = true;
+    if (dist > 85) { e.m.visible = false; if (e.el.frozen > 0) { e.el.frozen = 0; iceShell(e, false); } continue; } e.m.visible = true;
+    // element states: burning hurts and makes it flail about, ice holds it still, a shock stuns it
+    const es = e.el;
+    if (es.fire || es.frozen || es.shock || es.wet) {
+      for (const ev of stepElem(es, 'flesh', dt, { inWater: e.pos.y < SEA - 0.8 })) if (ev === 'thaw' || ev === 'extinguish') emit(e.pos.clone().setY(e.pos.y + 1), 8, 0x9aa0a8, 1.5, 0.6, 0.4, -2, e.d.r);
+      if (es.fire > 0) {
+        e.burnT += dt; if (e.burnT >= 1) { e.burnT -= 1; elemHurt(e, elemDps(es) * (e.type === 'brute' ? 2 : 1)); if (!e.alive) continue; }
+        if (Math.random() < 0.6) emit(e.pos.clone().setY(e.pos.y + e.d.r * 1.2), 1, Math.random() < 0.5 ? 0xff7a2a : 0xffc040, 1.2, 0.5, 0.45, -4, e.d.r);
+        if (e.type !== 'brute' && e.state !== 'windup') { if (!e.panic || e.panic.t <= 0) { const a = Math.random() * 6.283; e.panic = { x: Math.cos(a), z: Math.sin(a), t: 0.6 }; } e.panic.t -= dt; e.vel.x = lerp(e.vel.x, e.panic.x * d0(e) * 1.2, dt * 5); e.vel.z = lerp(e.vel.z, e.panic.z * d0(e) * 1.2, dt * 5); }
+      }
+      iceShell(e, es.frozen > 0, e.pos, e.d.r * 1.15, e.d.r * 1.1);
+      if (es.frozen > 0 || es.shock > 0) {
+        if (es.shock > 0 && Math.random() < 0.5) emit(e.pos.clone().setY(e.pos.y + e.d.r), 1, 0xfff27a, 4, 0.2, 0.25, 0, e.d.r);
+        e.vel.x *= 0.8; e.vel.z *= 0.8; e.pos.x += e.vel.x * dt; e.pos.z += e.vel.z * dt; pushOut(e.pos, e.d.r * 0.7, 1.5);
+        e.pos.y = groundAt(e.pos.x, e.pos.z, e.pos.y + 0.5).h; e.m.position.copy(e.pos);
+        e.m.position.x += es.shock > 0 ? (Math.random() - 0.5) * 0.12 : 0;
+        e.atkT = Math.max(e.atkT, 0.6); if (e.state === 'windup' || e.state === 'attack') { e.state = 'chase'; e.lunge = 0; }
+        continue;
+      }
+    }
     e.t += dt; e.hitT -= dt; e.atkT -= dt;
     const d = e.d; const night = dayNight.night > 0.6;
     const sight = d.sight * (night ? 0.7 : 1) * (P.sprinting ? 1.2 : 1);
@@ -152,8 +208,9 @@ function updateEnemies(dt) {
     if (gone) { emit(s.pos, 12, 0xa060ff, 4, 0.4, 0.4); scene.remove(s.m); enemyShots.splice(i, 1); }
   }
 }
+const d0 = (e) => e.d.spd;
 function respawnEnemies() {
-  for (const e of enemies) if (!e.alive && !e.shrine && e.deadT > 30 && e.home.distanceTo(P.pos) > 60) { e.alive = true; e.hp = e.maxHp; e.pos.copy(e.home); e.state = 'idle'; e.m.visible = true; }
+  for (const e of enemies) if (!e.alive && !e.shrine && e.deadT > 30 && e.home.distanceTo(P.pos) > 60) { clearElem(e.el); e.alive = true; e.hp = e.maxHp; e.pos.copy(e.home); e.state = 'idle'; e.m.visible = true; }
 }
 
-export { enemies, damageEnemy, spawnEnemy, enemyShoot, killEnemy, respawnEnemies, updateEnemies };
+export { enemies, elemActors, damageEnemy, spawnEnemy, enemyShoot, killEnemy, respawnEnemies, updateEnemies };

@@ -15,3 +15,29 @@ jobs:
       - run: npm ci
       - run: npm run build
       - run: npm test -- --dist
+  # mobile performance is a hard limit: compare render cost and bundle size with the base branch
+  perf:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: Build and measure this PR
+        run: |
+          npm ci
+          npm run build
+          node tests/perf.mjs --dist --swiftshader > /tmp/head.json
+      - name: Build and measure the base branch
+        run: |
+          git worktree add /tmp/base "origin/${{ github.base_ref }}"
+          cd /tmp/base
+          npm ci
+          npm run build
+          node tests/perf.mjs --dist --swiftshader > /tmp/base.json
+      - name: Compare
+        run: node tests/perf-compare.mjs /tmp/base.json /tmp/head.json /tmp/base/dist dist | tee -a "$GITHUB_STEP_SUMMARY"

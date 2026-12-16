@@ -6,6 +6,8 @@ import { addBlob, scene } from '../core/renderer.js';
 import { P } from '../core/state.js';
 import { terrainH } from './terrain.js';
 import { CS, boxCol, cgrid, remCol } from './colliders.js';
+import { addThing } from './things.js';
+import { breakCrate } from './breakables.js';
 
 // ---------- rigid-body props (Rapier) ----------
 S.phys = undefined;
@@ -26,6 +28,7 @@ function crateStack(cx, cz, n, rot = 0) {
     m.position.set(x, y, z); m.rotation.y = rot + (k * 0.37) % 0.3; scene.add(m);
     const pr = S.phys.addBox(m, 0.53, 0.53, 0.53, 6);
     pr.col = boxCol(x, y - 0.53, z, 1.06, 1.06, 1.06, { dyn: true, climb: false }); crates.push(pr);
+    pr.thing = addThing({ kind: 'crate', mat: 'wood', obj: m, pos: m.position, r: 0.62, body: pr.body, pr, col: pr.col, gone: () => !!pr.broken, destroy: () => breakCrate(pr) });
     addBlob(() => m.position, 0.7, () => m.position.y - terrainH(m.position.x, m.position.z) < 0.9);
   }
 }
