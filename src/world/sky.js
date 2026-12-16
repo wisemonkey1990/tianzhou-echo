@@ -6,15 +6,26 @@ import { scene } from '../core/renderer.js';
 
 // ---------- sky ----------
 // cover/cTime/cWind/oct drive the cloud deck painted into the sky (stage 4 weather); grey dims a stormy sky, flash is lightning
+// a small tiling value-noise texture: one lookup per octave of the cloud deck instead of four hashes (cheap on phones)
+const NZ = 128, CELLS = 32;
+const nzTex = (() => {
+  const lat = new Float32Array(CELLS * CELLS); for (let i = 0; i < lat.length; i++) { const h = Math.sin(i * 127.1 + 311.7) * 43758.5453; lat[i] = h - Math.floor(h); } // its own hash: the world's seeded rand() stays untouched
+  const d = new Uint8Array(NZ * NZ * 4), sm = (t) => t * t * (3 - 2 * t), L = (x, y) => lat[((y % CELLS) + CELLS) % CELLS * CELLS + ((x % CELLS) + CELLS) % CELLS];
+  for (let y = 0; y < NZ; y++) for (let x = 0; x < NZ; x++) {
+    const fx = x / NZ * CELLS, fy = y / NZ * CELLS, ix = Math.floor(fx), iy = Math.floor(fy), tx = sm(fx - ix), ty = sm(fy - iy);
+    const v = (L(ix, iy) * (1 - tx) + L(ix + 1, iy) * tx) * (1 - ty) + (L(ix, iy + 1) * (1 - tx) + L(ix + 1, iy + 1) * tx) * ty;
+    const o = (y * NZ + x) * 4; d[o] = d[o + 1] = d[o + 2] = Math.round(v * 255); d[o + 3] = 255;
+  }
+  const t = new THREE.DataTexture(d, NZ, NZ, THREE.RGBAFormat); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter; t.generateMipmaps = true; t.needsUpdate = true; return t;
+})();
 const skyU = { top: { value: new THREE.Color() }, hor: { value: new THREE.Color() }, bot: { value: new THREE.Color() }, sunDir: { value: new THREE.Vector3() }, sunCol: { value: new THREE.Color() }, night: { value: 0 },
-  cover: { value: 0.3 }, cTime: { value: 0 }, cWind: { value: new THREE.Vector2(0.6, 0.2) }, grey: { value: 0 }, flash: { value: 0 }, oct: { value: 4 } };
+  cover: { value: 0.3 }, cTime: { value: 0 }, cWind: { value: new THREE.Vector2(0.6, 0.2) }, grey: { value: 0 }, flash: { value: 0 }, oct: { value: 4 }, nz: { value: nzTex } };
 const sky = new THREE.Mesh(new THREE.SphereGeometry(1800, 32, 16), new THREE.ShaderMaterial({
   uniforms: skyU, side: THREE.BackSide, depthWrite: false, fog: false,
   vertexShader: `varying vec3 vd; void main(){ vd=normalize(position); vec4 p=projectionMatrix*modelViewMatrix*vec4(position,1.); gl_Position=p.xyww; }`,
-  fragmentShader: `uniform vec3 top,hor,bot,sunDir,sunCol; uniform float night,cover,cTime,grey,flash,oct; uniform vec2 cWind; varying vec3 vd;
+  fragmentShader: `uniform vec3 top,hor,bot,sunDir,sunCol; uniform float night,cover,cTime,grey,flash,oct; uniform vec2 cWind; uniform sampler2D nz; varying vec3 vd;
   float h21(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
-  float n2(vec2 p){ vec2 i=floor(p), f=fract(p); f=f*f*(3.-2.*f);
-   return mix(mix(h21(i),h21(i+vec2(1.,0.)),f.x), mix(h21(i+vec2(0.,1.)),h21(i+vec2(1.,1.)),f.x), f.y); }
+  float n2(vec2 p){ return texture2D(nz,p*${(1 / CELLS).toFixed(5)}).r; }
   float fbm(vec2 p){ float s=0., a=.5, n=0.; for(int i=0;i<5;i++){ if(float(i)>=oct) break; s+=a*n2(p); n+=a; p=p*2.07+vec2(5.3,1.9); a*=.5; } return s/n; }
   float dens(vec2 p){ return smoothstep(1.-cover*.85, 1.25-cover*.75, fbm(p)); }
   void main(){ float y=vd.y; vec3 c= y>0.? mix(hor,top,pow(clamp(y,0.,1.),0.55)) : mix(hor,bot,clamp(-y*3.,0.,1.));
