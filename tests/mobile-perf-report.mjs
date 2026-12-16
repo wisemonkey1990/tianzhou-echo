@@ -2,8 +2,11 @@
 // timings take the lowest median of the runs (noise only ever adds), counts come from the first run.
 // Usage: node tests/mobile-perf-report.mjs <head.json[,more]> [base.json[,more]]
 import { readFileSync } from 'node:fs';
-const load = (l) => l.split(',').map((f) => { const s = readFileSync(f, 'utf8'); return JSON.parse(s.slice(s.indexOf('{'))); });
+// A run that timed out leaves an empty file: skip it instead of failing the whole report.
+const read = (f) => { try { const s = readFileSync(f, 'utf8'); return JSON.parse(s.slice(s.indexOf('{'))); } catch { return null; } };
+const load = (l) => { const rs = l.split(',').map(read).filter(Boolean); return rs.length ? rs : null; };
 const [H, B] = process.argv.slice(2).map((l) => (l ? load(l) : null));
+if (!H) { console.log('No finished run on this branch (each run is capped at 15 minutes).'); process.exit(0); }
 const low = (rs, f) => Math.min(...rs.map(f).filter((v) => v != null && !Number.isNaN(v)));
 const rows = [
   // No fps row: with vsync off Chrome runs rAF ahead of what the GPU finishes, so the GPU row (a render
