@@ -146,6 +146,7 @@ try {
   await until(() => window.__game.dlg.open, null, 5000, '萤 greets the player').catch(() => {});
   await ev(() => window.__story.clearDialog());
   must('new game starts at stage 1', (await Q()).main === 0);
+  await ev(() => window.__game.wx?.force('clear')); // no lightning or rain in the way of the playthrough
 
   // stage 1: 墨衡 explains the trials
   await interact('与墨衡交谈', () => window.__game.dlg.open, 'talk to 墨衡');

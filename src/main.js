@@ -97,6 +97,7 @@ import { setQuality } from './game/quality.js';
 import { clearTouchTaps } from './game/touch.js';
 import { bossOf, comp, people, setCompanion, shards, updateQuests, wakeBoss } from './game/quests.js';
 import { BOSSES } from './sim/story.js';
+import { updateWeather, weather } from './game/weather.js';
 import { UP, animatePlayer } from './player/animation.js';
 
 // ---------- main loop ----------
@@ -129,7 +130,7 @@ function frame(now) {
       }
       if (!dlg.open) { updateEnemies(dt); updateBoss(dt); }
       updateArrows(dt); updatePickups(dt); updatePuzzles(dt, now / 1000); updateProps(dt); updateTimber(dt); updateFrontier(dt, now / 1000); updateDark(); updateQuests(dt); updateElements(dt); updateHouses(dt); updateLamps(dt); updateBreakables(dt); life.update(dt, now / 1000);
-      updateCamera(wdt); updateDay(dt); updateRegion();
+      updateCamera(wdt); updateDay(dt); updateRegion(); updateWeather(dt);
       slowT += dt; if (slowT > 5) { slowT = 0; respawnEnemies(); audio.combat = enemies.some((e) => e.alive && e.m.visible && (e.state === 'chase' || e.state === 'windup' || e.state === 'attack') && e.pos.distanceTo(P.pos) < 35); }
       saveT += dt; if (saveT > 30) { saveT = 0; if (P.state === 'ground') saveGame(); }
     } else if (pbt(1) || pbt(9)) { if (!$('#menu').classList.contains('hide') || !$('#cook').classList.contains('hide')) closePanels(); }
@@ -160,7 +161,7 @@ function frame(now) {
     n.look = lerp(n.look || 0, look, Math.min(1, dt * 4)); worldRot(n.h.bones.head, UP, n.look * 0.8);
   }
   if (AXLE_DRAFT.active && Math.random() < 0.5) emit(new THREE.Vector3(AXLE_DRAFT.x + rr(-3, 3), AXLE_DRAFT.y0 + rr(0, 60), AXLE_DRAFT.z + rr(-3, 3)), 1, 0xbaffd8, 2, 1.5, 0.6, -12);
-  if (!S.inShrine && dayNight.night > 0.5 && Math.random() < 0.3) emit(P.pos.clone().add(new THREE.Vector3(rr(-15, 15), rr(0.5, 3), rr(-15, 15))), 1, 0xd8ff80, 0.4, 3, 0.25, 0);
+  if (!S.inShrine && dayNight.night > 0.5 && !(S.wet > 0.2) && Math.random() < 0.3) emit(P.pos.clone().add(new THREE.Vector3(rr(-15, 15), rr(0.5, 3), rr(-15, 15))), 1, 0xd8ff80, 0.4, 3, 0.25, 0);
   if (S.gameOn) updateBlobs();
   updateParticles(dt);
   audio.tick();
@@ -168,7 +169,7 @@ function frame(now) {
   scene.updateMatrixWorld();
   tuneT -= dt; if (tuneT <= 0) { tuneT = 2; tuneScene(scene); } // new objects (spawns, built blocks) get tuned too
   updateReflection();
-  if (S.post && S.post.enabled) S.post.fx({ sunDir: skyU.sunDir.value, fogCol: skyU.hor.value, sunCol: skyU.sunCol.value, fogDen: S.inShrine ? 0 : 0.0009, fogFall: 0.016, rayK: S.inShrine ? 0 : 1 });
+  if (S.post && S.post.enabled) S.post.fx({ sunDir: skyU.sunDir.value, fogCol: skyU.hor.value, sunCol: skyU.sunCol.value, fogDen: S.inShrine ? 0 : 0.0009 * (S.wx?.fog || 1), fogFall: 0.016, rayK: S.inShrine ? 0 : 1 });
   if (S.post && S.post.enabled) S.post.render(camera.position.distanceTo(P.pos), S.inShrine ? 0.3 : dayNight.night, dt); else renderer.render(scene, camera);
   pressed.clear(); S.mbLp = false; clearTouchTaps();
 }
@@ -179,4 +180,4 @@ if (canTouch) { const obs = new MutationObserver(() => { const tc = $('#tc'); if
 $('#loading').textContent = '正在准备画面……';
 (renderer.compileAsync ? renderer.compileAsync(scene, camera) : Promise.resolve()).catch(() => {}).finally(() => { $('#loading').textContent = '世界已生成'; });
 requestAnimationFrame(frame);
-window.__game = { camera, scene, updateReflection, T, dayNight, breakables, nearCols, houses, pm, crates, phys: S.phys, perf, post: () => S.post, updatePuzzles, interactables, arrowsL: arrows, shootArrow, renderer, setQuality, sim: (n, dt) => { for (let i = 0; i < n; i++) { updatePlayer(dt); updateAbility(dt); pressed.clear(); } },  exitShrine, blocks, updraftsL: updrafts, P, Q, keys, pressed, cam, act, useAbility, openMenu, openCook, campfires, say, dlg,  enemies, SHRINES, enterShrine, completeShrine, boss, CROWN, axleDraft: AXLE_DRAFT, startGame, terrainH, things, applyElement, igniteGrass, isInFire, grassFires, updateElements, save: { loadGame, saveGame, hasSave }, fn, bond: { parts, bonds, hold: takeHold, release, updateTimber }, world2: { zones, live: frontierLive, NEW_SHRINES, CHASMS, FORTS, SEEDS, DARK, squads, updateFrontier, updateDark, damageEnemy, killEnemy, inShrine: () => S.inShrine }, story3: { people, bossOf, comp, shards, setCompanion, wakeBoss, updateQuests, dlgAdvance, BOSSES } };
+window.__game = { camera, scene, updateReflection, T, dayNight, breakables, nearCols, houses, pm, crates, phys: S.phys, perf, post: () => S.post, updatePuzzles, interactables, arrowsL: arrows, shootArrow, renderer, setQuality, sim: (n, dt) => { for (let i = 0; i < n; i++) { updatePlayer(dt); updateAbility(dt); pressed.clear(); } },  exitShrine, blocks, updraftsL: updrafts, P, Q, keys, pressed, cam, act, useAbility, openMenu, openCook, campfires, say, dlg,  enemies, SHRINES, enterShrine, completeShrine, boss, CROWN, axleDraft: AXLE_DRAFT, startGame, terrainH, things, applyElement, igniteGrass, isInFire, grassFires, updateElements, save: { loadGame, saveGame, hasSave }, fn, bond: { parts, bonds, hold: takeHold, release, updateTimber }, world2: { zones, live: frontierLive, NEW_SHRINES, CHASMS, FORTS, SEEDS, DARK, squads, updateFrontier, updateDark, damageEnemy, killEnemy, inShrine: () => S.inShrine }, story3: { people, bossOf, comp, shards, setCompanion, wakeBoss, updateQuests, dlgAdvance, BOSSES }, wx: weather };

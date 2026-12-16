@@ -23,6 +23,7 @@ canvas{display:block}
 #quest b{display:block;color:var(--gold);font-family:"Noto Serif SC",serif;font-size:16px}
 #compass{position:absolute;left:50%;top:14px;width:min(520px,70vw);height:34px;transform:translateX(-50%);overflow:hidden;border-bottom:1px solid var(--line);
  -webkit-mask:linear-gradient(90deg,transparent,#000 15%,#000 85%,transparent);mask:linear-gradient(90deg,transparent,#000 15%,#000 85%,transparent)}
+#wxclock{position:absolute;left:50%;top:52px;transform:translateX(-50%);font-size:12px;letter-spacing:.06em;color:#e8f2f4;opacity:.78;white-space:nowrap;text-shadow:0 1px 3px rgba(0,0,0,.7);pointer-events:none}
 #compass span{position:absolute;top:4px;transform:translateX(-50%);font-size:13px;white-space:nowrap}
 #compass span.dir{font-family:"Noto Serif SC",serif;color:var(--gold);font-weight:700;font-size:15px}
 #compass span.mk{color:var(--jade);font-size:16px}
@@ -74,6 +75,12 @@ button{font:inherit;color:inherit;cursor:pointer}
 .item.sel{border-color:var(--jade);background:rgba(127,224,196,.14)}
 .close{position:absolute;right:24px;top:20px;background:none;border:1px solid var(--line);border-radius:50%;width:44px;height:44px;font-size:20px}
 #mapc{max-width:min(78vh,100%);aspect-ratio:1;border-radius:12px;border:1px solid var(--line);image-rendering:auto}
+.maptools{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-bottom:8px;font-size:13px}
+.maptools span{opacity:.7;flex:1;min-width:140px}
+.maptools .pc{width:40px;height:40px;border-radius:50%;border:2px solid transparent;background:rgba(255,255,255,.06);font-size:20px;line-height:1}
+.maptools .pc.on{border-color:#fff;background:rgba(255,255,255,.16)}
+.maptools .btn{min-height:40px;padding:6px 14px}
+.wxline{margin-top:8px;font-size:14px;color:var(--gold)}
 #title{position:fixed;inset:0;z-index:8;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;
  background:radial-gradient(ellipse at 50% 30%,rgba(255,214,150,.25),transparent 60%),linear-gradient(180deg,rgba(12,36,52,.55),rgba(8,18,24,.92))}
 #title h1{font-family:"Noto Serif SC",serif;font-weight:900;font-size:clamp(48px,9vw,104px);letter-spacing:.18em;margin:0;line-height:1.05;color:#fff6e0;text-shadow:0 0 30px rgba(242,198,109,.55),0 3px 0 #6b4a1a}
@@ -109,6 +116,7 @@ html.rot #c{width:100vh!important;height:100vw!important}
   <div id="hearts"></div>
   <div id="energy"><i></i></div>
   <div id="compass"></div>
+  <div id="wxclock"></div>
   <div id="quest"></div>
   <div id="toasts"></div>
   <div id="region"><b></b><small></small></div>

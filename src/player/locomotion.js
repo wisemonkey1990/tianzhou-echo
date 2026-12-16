@@ -11,6 +11,7 @@ import { houses } from '../world/structures.js';
 import { updrafts } from '../world/updrafts.js';
 import { WEAPONS } from './player.js';
 import { weaponDmg } from '../sim/gear.js';
+import { climbCost } from '../sim/weather.js';
 import { act, down, pad } from './input.js';
 import { cam } from './camera.js';
 
@@ -22,6 +23,7 @@ function inUpdraft(p) {
   for (const u of updrafts) if (u.active && (p.x - u.x) ** 2 + (p.z - u.z) ** 2 < u.r * u.r && p.y > u.y0 - 2 && p.y < u.top) return u;
   return null;
 }
+const outsideWx = () => S.wx && !S.inShrine; // weather (game/weather.js) applies outdoors only
 function useStamina(n) { P.st = Math.max(0, P.st - n); P.stDelay = 0.9; if (P.st <= 0) P.ex = true; }
 function wishDir() {
   let mx = (down('KeyD') ? 1 : 0) - (down('KeyA') ? 1 : 0) + pad.lx + T.lx, my = (down('KeyW') ? 1 : 0) - (down('KeyS') ? 1 : 0) - pad.ly - T.ly;
@@ -108,7 +110,8 @@ function updatePlayer(dt) {
     const glide = st === 'glide';
     if (glide) {
       const l = Math.hypot(w.x, w.z); const dx = l > 0.1 ? w.x : -Math.sin(P.yaw) * 0.6, dz = l > 0.1 ? w.z : -Math.cos(P.yaw) * 0.6;
-      P.vel.x = lerp(P.vel.x, dx * 10, dt * 2.2); P.vel.z = lerp(P.vel.z, dz * 10, dt * 2.2);
+      const wv = outsideWx() ? S.wx.wind * 2.4 : 0; // the weather's wind carries the glider (stage 4)
+      P.vel.x = lerp(P.vel.x, dx * 10 + Math.sin(S.wx?.windDir || 0) * wv, dt * 2.2); P.vel.z = lerp(P.vel.z, dz * 10 + Math.cos(S.wx?.windDir || 0) * wv, dt * 2.2);
       P.vel.y = up ? lerp(P.vel.y, up.top - P.pos.y > 6 ? 24 : 2, dt * 7) : lerp(P.vel.y, -2.6, dt * 4);
       if (!up) useStamina(3.2 * dt);
       if (P.st <= 0 || act.jump()) { P.state = 'air'; audio.sfx('fold'); }
@@ -133,7 +136,7 @@ function updatePlayer(dt) {
     if (P.pos.y < SEA - 0.9 && th < SEA - 1 && !S.inShrine) { P.state = 'swim'; P.vel.y = 0; audio.sfx('splash'); }
   } else if (st === 'climb') {
     const C = P.climb; const moving = Math.abs(w.my) + Math.abs(w.mx) > 0.1;
-    useStamina((moving ? 9 : 2) * dt);
+    useStamina((moving ? 9 : 2) * dt * (outsideWx() ? climbCost(S.wx.rain, S.wx.snow || S.wx.dust) : 1)); // wet rock is slippery
     let vUp = w.my * 2.8, vLat = w.mx * 2.6;
     if (act.jump() && P.st > 5) { P.climbBoost = 0.3; useStamina(18); audio.sfx('jump'); }
     if (P.climbBoost > 0) { P.climbBoost -= dt; vUp = 9; }

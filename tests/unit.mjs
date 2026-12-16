@@ -5,7 +5,8 @@ import { ARROW_FUSE, FUSE, WEAPONS, WEAPON_DROPS, fuse, gainWeapon, loseWeapon, 
 import { CHASMS, DARK_CELL, DARK_R, FORTS, NEW_SHRINES, ROOTS, ROOT_LIGHT, SEEDS, SHRINE_TOTAL, SKY_ISLES, SKY_TOWER, darkCellsNear, darkSight, glideDrop, nearestRoot, seedReward, zoneWant } from '../src/sim/atlas.js';
 import { SQUAD, alive, callDelays, flankAngle, flankPoint, makeSquad, pickAttackers } from '../src/sim/squad.js';
 import { ABYSS, ARC, BELL_SHARDS, BOSSES, BOUNTY, COLOSSUS, COMPANIONS, STORY_NPCS, abyssEyeOpen, arcTalk, bellTalk, bossMove, bossReady, bountyTalk, colossusMul, followPoint, nextCompanion, pickTarget } from '../src/sim/story.js';
-import { SAVE_KEY, SAVE_KEY_V1, SAVE_VERSION, migrate, normalize, packSave, readSave, versionOf } from '../src/game/save-format.js';
+import { BOLT, CLIMATES, PIECES, WX, blendParams, boltSpot, climateAt, climbCost, clockText, forecast, front, grassCatches, hash01, kindFor, nextBolt, pickPiece, stepFront, weatherNow } from '../src/sim/weather.js';
+import { PIN_COLORS, PIN_MAX, SAVE_KEY, SAVE_KEY_V1, SAVE_VERSION, migrate, normalize, packSave, readSave, versionOf } from '../src/game/save-format.js';
 
 let failed = 0, n = 0;
 const check = (name, ok, extra = '') => { n++; if (!ok) { failed++; console.log(`✗ ${name}${extra ? '  ' + extra : ''}`); } };
@@ -299,6 +300,56 @@ const V1 = {
   check('…whichever way the hero faces', fp2.x > 11.5);
   eq('nearest foe in reach', pickTarget(0, 0, [[10, 0], null, [3, 4], [1, 30]], 16), 2);
   eq('nothing in reach', pickTarget(0, 0, [[20, 0], null], 16), -1);
+}
+
+// ---------- stage 4: weather, music, pins ----------
+{
+  check('every climate starts with clear (a roll of 0 is calm everywhere)', Object.values(CLIMATES).every((w) => w[0][0] === 'clear'));
+  check('every kind in a climate is a known weather', Object.values(CLIMATES).every((w) => w.every(([k]) => WX[k])));
+  eq('roll 0 → clear', kindFor('temperate', 0), 'clear');
+  eq('roll near 1 → the last kind', kindFor('temperate', 0.999), 'mist');
+  check('a rainy roll snows on the mountain and blows sand in the desert', (() => { const r = 0.8; return kindFor('temperate', r) === 'storm' || kindFor('temperate', r) === 'rain' ? kindFor('cold', r) === 'snow' && kindFor('arid', r) === 'dust' && kindFor('sky', r) !== 'rain' : false; })());
+  check('it never rains above the clouds', Array.from({ length: 50 }, (_, i) => kindFor('sky', i / 50)).every((k) => !WX[k].rain));
+  eq('climates', [climateAt(-60, 128, 5), climateAt(0, -320), climateAt(260, 280), climateAt(0, 0, 200), climateAt(0, 0, -40, true)], ['temperate', 'cold', 'arid', 'sky', 'dark']);
+  check('hash is in [0,1) and deterministic', Array.from({ length: 200 }, (_, i) => hash01(7, i)).every((v) => v >= 0 && v < 1) && hash01(7, 3) === hash01(7, 3) && hash01(7, 3) !== hash01(8, 3));
+  const rolls = Array.from({ length: 400 }, (_, i) => front(12345, i + 1).roll); const mean = rolls.reduce((a, b) => a + b, 0) / rolls.length;
+  check('front rolls spread over [0,1)', mean > 0.4 && mean < 0.6 && Math.min(...rolls) < 0.05 && Math.max(...rolls) > 0.95);
+  check('a new game starts calm for four minutes', front(99, 0).roll === 0 && front(99, 0).len >= 240);
+  check('segments last 2.5 to 5 minutes', Array.from({ length: 100 }, (_, i) => front(5, i + 1).len).every((l) => l >= 150 && l <= 300));
+  const w = { seed: 42, seg: 0, t: 0 }; check('the clock steps into the next segment', !stepFront(w, 100) && stepFront(w, 200) && w.seg === 1 && Math.abs(w.t - 60) < 1e-6);
+  const w2 = { seed: 42, seg: 0, t: 0 }; stepFront(w2, 2000); check('a long step crosses many segments', w2.seg > 5 && w2.t < front(42, w2.seg).len);
+  const b = blendParams(WX.clear, WX.storm, 0.5); check('blend halfway', Math.abs(b.rain - 0.5) < 1e-9 && Math.abs(b.light - 0.75) < 1e-9);
+  const ws = { seed: 1, seg: 3, t: 0 }; const n0 = weatherNow(ws, 'temperate'); check('a new segment fades in from the last one', n0.k === 0 && JSON.stringify(n0.p) === JSON.stringify(blendParams(WX[n0.prev], WX[n0.prev], 0)));
+  ws.t = 100; check('…and is all there after the fade', weatherNow(ws, 'temperate').k === 1);
+  const fc = forecast({ seed: 3, seg: 0, t: 40 }, 'temperate', 2); check('forecast: the next two, with when', fc.length === 2 && fc[0].inSec === 200 && fc[1].inSec > 200 && WX[fc[0].kind]);
+  // rain and fire
+  check('rain stops dry grass catching, lightning still lights it', grassCatches(0) && grassCatches(0.2) && !grassCatches(0.7) && grassCatches(1, true));
+  { const dry = newElem(), wet = newElem(); hitElem(dry, 'wood', EL.FIRE); hitElem(wet, 'wood', EL.FIRE); run(dry, 'wood', 3); run(wet, 'wood', 3, { rain: 1 }); check('a fire in the rain burns down faster', wet.fire === 0 && dry.fire > 3); }
+  { const a = newElem(), r = newElem(); run(a, 'wood', IGNITE_DELAY + 0.1, { nearFire: true }); run(r, 'wood', IGNITE_DELAY + 0.1, { nearFire: true, rain: 1 }); check('wood near a fire catches more slowly in rain', a.fire > 0 && r.fire === 0); }
+  check('wet rock costs more to climb, snow does not', climbCost(0) === 1 && climbCost(1) > 1.3 && climbCost(1, true) === 1);
+  // lightning
+  check('no lightning outside a storm', nextBolt(0.5, 0) === Infinity && nextBolt(0, 1) === BOLT.gapMin && nextBolt(1, 1) === BOLT.gapMax);
+  const near = boltSpot(0.01, 0.5, 0.25), far = boltSpot(0.9, 0.5, 0.25);
+  check('a near strike lands 6 to 10 m away and warns', near.near && Math.hypot(near.dx, near.dz) >= 6 && Math.hypot(near.dx, near.dz) <= 10);
+  check('most strikes are far off', !far.near && Math.hypot(far.dx, far.dz) > 20 && BOLT.near < 0.25);
+  check('the hero can outrun the warning', BOLT.warn > 0.8 && BOLT.r < 6);
+  eq('clock', [clockText(0), clockText(0.25), clockText(0.5 + 1 / 1440 * 7), clockText(1.32)], ['00:00', '06:00', '12:07', '07:40']);
+  // music
+  eq('boss music first', pickPiece({ boss: true, combat: 3, region: '晨钟村' }), 'boss');
+  eq('combat over weather', pickPiece({ combat: 1, wx: 'storm' }), 'combat');
+  eq('storm', pickPiece({ wx: 'storm', region: '镜湖' }), 'storm');
+  eq('snow on the mountain keeps its own piece', pickPiece({ wx: 'snow', region: '霜脊山' }), 'frost');
+  eq('the village by day', pickPiece({ region: '晨钟村', night: 0 }), 'village');
+  eq('night anywhere on the ground', pickPiece({ region: '赤砂原', night: 0.9 }), 'night');
+  eq('up in the sky', pickPiece({ region: '云上浮岛', alt: 200 }), 'sky');
+  eq('under the ground', pickPiece({ dark: true, region: '苍垣原野' }), 'dark');
+  check('every piece has a tempo, a scale and layers', Object.values(PIECES).every((p) => p.bpm > 30 && p.scale.length >= 6 && p.layers.length));
+  // map pins in the save
+  const pins = normalize({ q: { pins: [{ x: 10, z: -20, c: 2 }, { x: 'a', z: 1 }, null, { x: 1, z: 2, c: 99 }] } }, { ...DEF, q: { ...DEF.q, pins: [], wx: { seed: 0, seg: 0, t: 0 } } }, KNOWN).q;
+  eq('pins: bad ones dropped, colours clamped', pins.pins, [{ x: 10, z: -20, c: 2 }, { x: 1, z: 2, c: PIN_COLORS - 1 }]);
+  check('pins: at most PIN_MAX', normalize({ q: { pins: Array.from({ length: 60 }, (_, i) => ({ x: i, z: i, c: 0 })) } }, { ...DEF, q: { ...DEF.q, pins: [] } }, KNOWN).q.pins.length === PIN_MAX);
+  eq('weather clock survives a save', normalize({ q: { wx: { seed: 77, seg: 4, t: 12.5 } } }, { ...DEF, q: { ...DEF.q, wx: { seed: 0, seg: 0, t: 0 } } }, KNOWN).q.wx, { seed: 77, seg: 4, t: 12.5 });
+  eq('a broken weather clock resets', normalize({ q: { wx: { seed: 'x', seg: -3 } } }, { ...DEF, q: { ...DEF.q, wx: { seed: 0, seg: 0, t: 0 } } }, KNOWN).q.wx, { seed: 0, seg: 0, t: 0 });
 }
 
 console.log(failed ? `✗ ${failed} of ${n} unit checks failed` : `✓ ${n} unit checks passed`);
