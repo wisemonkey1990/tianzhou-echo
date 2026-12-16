@@ -28,6 +28,7 @@ const page = await ctx.newPage();
 const errors = [];
 page.on('pageerror', (e) => errors.push(e.message));
 const out = { cpuThrottle: cpuRate, gl: gl[0] };
+const T0 = Date.now(), log = (m) => console.error(`[mobile-perf ${((Date.now() - T0) / 1000).toFixed(0)}s] ${m}`);
 
 // ---- download size of what a phone fetches (production build only)
 if (useDist) {
@@ -38,7 +39,7 @@ if (useDist) {
 const t0 = Date.now();
 await page.goto(server.resolvedUrls.local[0] + 'index.html');
 await page.waitForFunction(() => document.querySelector('#loading')?.textContent === '世界已生成', null, { timeout: 240000 });
-out.loadToTitleS = +((Date.now() - t0) / 1000).toFixed(1);
+out.loadToTitleS = +((Date.now() - t0) / 1000).toFixed(1); log('title');
 await page.evaluate(() => localStorage.clear());
 await page.tap('#bnew');
 for (let i = 0; i < 40 && !(await page.$eval('#story', (e) => e.classList.contains('hide'))); i++) { await page.touchscreen.tap(457, 206); await page.waitForTimeout(300); }
@@ -46,11 +47,13 @@ await page.evaluate(async () => { const g = window.__game; for (let i = 0; g.dlg
 // warm-up: first gameplay frames wait for shader compiles; also hold the automatic quality steps still
 // so every run measures the same resolution (a phone would start here, at the touch default)
 await page.waitForFunction(() => { const g = window.__game; g._f0 ??= g.renderer.info.render.frame; return g.renderer.info.render.frame - g._f0 >= 5; }, null, { timeout: 120000 });
-await page.evaluate(() => { window.__game.perf.userSet = true; });
+log('in game'); await page.evaluate(() => { window.__game.perf.userSet = true; });
 const cdp = await ctx.newCDPSession(page);
 if (cpuRate > 1) await cdp.send('Emulation.setCPUThrottlingRate', { rate: cpuRate });
 await page.waitForTimeout(1500);
 
+log('measuring');
+page.on('console', (m) => { if (m.text().startsWith('[mp]')) log(m.text()); });
 Object.assign(out, await page.evaluate(async () => {
   const g = window.__game, R = g.renderer, scene = g.scene, o = {}, wait = (ms) => new Promise((r) => setTimeout(r, ms));
   const c = R.getContext(); o.drawingBuffer = `${c.drawingBufferWidth}x${c.drawingBufferHeight}`; o.pixelRatio = +R.getPixelRatio().toFixed(3);
@@ -74,6 +77,7 @@ Object.assign(out, await page.evaluate(async () => {
     o.drawsTop = Object.entries(C).sort((a, b) => b[1] - a[1]).slice(0, 15).map(([k, v]) => `${k}: ${v}`);
   }
   o.programs = R.info.programs.length; o.geometries = R.info.memory.geometries; o.textures = R.info.memory.textures;
+  console.log('[mp] texture memory');
   // ---- texture memory: every texture a material in the scene can sample, plus render targets
   { const seen = new Set(), list = [];
     const bpp = (t) => { const ch = { 1023: 4, 1022: 3, 1028: 1, 1030: 2, 1024: 1, 1025: 1, 1026: 1, 1027: 1 }[t.format] ?? 4; const b = { 1009: 1, 1010: 1, 1015: 4, 1016: 2, 1013: 4, 1014: 4, 1012: 2, 1011: 2 }[t.type] ?? 1; return ch * b; };
@@ -82,14 +86,17 @@ Object.assign(out, await page.evaluate(async () => {
     const tot = list.reduce((a, b) => a + b.bytes, 0);
     o.textureMB = +(tot / 1048576).toFixed(1); o.texturesTop = list.sort((a, b) => b.bytes - a.bytes).slice(0, 8).map((t) => `${t.from} ${t.w}x${t.h} ${(t.bytes / 1048576).toFixed(2)}MB`);
     const db = c.drawingBufferWidth * c.drawingBufferHeight; o.framebufferMB = +((db * 4 * (1 + Math.max(1, o.msaa)) + db * 4 * Math.max(1, o.msaa)) / 1048576).toFixed(1); }
+  console.log('[mp] scene census');
   // ---- scene census
   { let objs = 0, meshes = 0, visMeshes = 0, inst = 0; scene.traverse((n) => { objs++; if (n.isMesh) { meshes++; if (n.isInstancedMesh) inst++; let v = true; for (let p = n; p; p = p.parent) if (!p.visible) { v = false; break; } if (v) visMeshes++; } }); Object.assign(o, { sceneObjects: objs, meshes, visibleMeshes: visMeshes, instancedMeshes: inst }); }
+  console.log('[mp] WebGL calls per frame');
   // ---- WebGL calls per frame
   { const cnt = {}, saved = {};
     for (const k in c) if (typeof c[k] === 'function' && k !== 'getError') { saved[k] = c[k]; c[k] = function (...a) { cnt[k] = (cnt[k] || 0) + 1; return saved[k].apply(c, a); }; }
     await new Promise((r) => requestAnimationFrame(() => { for (const k in cnt) delete cnt[k]; requestAnimationFrame(() => requestAnimationFrame(r)); }));
     for (const k in saved) c[k] = saved[k];
     o.glCallsPerFrame = Math.round(Object.values(cnt).reduce((a, b) => a + b, 0) / 2); o.glTop = Object.entries(cnt).sort((a, b) => b[1] - a[1]).slice(0, 8).map(([k, v]) => k + ':' + Math.round(v / 2)).join(' '); }
+  console.log('[mp] frame timing');
   // ---- where a frame's CPU time goes: whole callback, render() submission, world-matrix update
   { const raf = window.requestAnimationFrame, fr = [], rd = [], mw = [], gaps = []; let prev = 0;
     const origRender = R.render.bind(R), origMW = scene.updateMatrixWorld.bind(scene); let rAcc = 0, mAcc = 0;
@@ -101,9 +108,10 @@ Object.assign(out, await page.evaluate(async () => {
     const st = (a) => { const s = [...a].sort((x, y) => x - y); return { median: +s[s.length >> 1].toFixed(2), p90: +s[Math.floor(s.length * 0.9)].toFixed(2) }; };
     o.frames = fr.length; o.fps = +(1000 / st(gaps).median).toFixed(1); o.frameIntervalMs = st(gaps); o.frameCpuMs = st(fr); o.renderCpuMs = st(rd); o.matrixWorldMs = st(mw);
     o.updateCpuMs = +(o.frameCpuMs.median - o.renderCpuMs.median - o.matrixWorldMs.median).toFixed(2); }
+  console.log('[mp] GPU cost of one scene ');
   // ---- GPU cost of one scene render (wall time with a pixel read-back so the GPU must finish)
   { const px = new Uint8Array(4), sync = () => c.readPixels(0, 0, 1, 1, c.RGBA, c.UNSIGNED_BYTE, px);
-    const time = (f, n = 8) => { f(); sync(); const t = performance.now(); for (let i = 0; i < n; i++) f(); sync(); return +((performance.now() - t) / n).toFixed(1); };
+    const time = (f, n = 4) => { f(); sync(); const t = performance.now(); for (let i = 0; i < n; i++) f(); sync(); return +((performance.now() - t) / n).toFixed(1); };
     const vis = (pred) => { const l = []; scene.traverse((n) => { if (n.visible && pred(n)) { l.push(n); n.visible = false; } }); return () => l.forEach((n) => (n.visible = true)); };
     const b = {}; b.scene = time(() => R.render(scene, g.camera));
     const parts = { grass: (n) => n.isMesh && n.geometry?.isInstancedBufferGeometry, water: (n) => n.isMesh && n.material?.uniforms?.tRefl, instanced: (n) => n.isInstancedMesh, terrain: (n) => n.isMesh && !n.isInstancedMesh && n.geometry?.attributes?.position?.count === 321 * 321, sky: (n) => n.isMesh && n.renderOrder === -1 };
@@ -113,6 +121,7 @@ Object.assign(out, await page.evaluate(async () => {
   return o;
 }));
 
+log('measured');
 if (wantProfile) {
   await cdp.send('Profiler.enable'); await cdp.send('Profiler.setSamplingInterval', { interval: 500 });
   await cdp.send('Profiler.start'); await page.waitForTimeout(5000);
