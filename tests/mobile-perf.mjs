@@ -42,12 +42,13 @@ await page.waitForFunction(() => document.querySelector('#loading')?.textContent
 out.loadToTitleS = +((Date.now() - t0) / 1000).toFixed(1); log('title');
 await page.evaluate(() => localStorage.clear());
 await page.tap('#bnew');
+await page.evaluate(() => { window.__game.perf.userSet = true; }); // hold the automatic resolution steps still: every run measures the same pixels
 for (let i = 0; i < 40 && !(await page.$eval('#story', (e) => e.classList.contains('hide'))); i++) { await page.touchscreen.tap(457, 206); await page.waitForTimeout(300); }
 await page.evaluate(async () => { const g = window.__game; for (let i = 0; g.dlg.open && i < 100; i++) { g.dlg.q = []; document.querySelector('#dialog').click(); await new Promise((r) => setTimeout(r, 50)); } });
 // warm-up: first gameplay frames wait for shader compiles; also hold the automatic quality steps still
 // so every run measures the same resolution (a phone would start here, at the touch default)
 await page.waitForFunction(() => { const g = window.__game; g._f0 ??= g.renderer.info.render.frame; return g.renderer.info.render.frame - g._f0 >= 5; }, null, { timeout: 120000 });
-log('in game'); await page.evaluate(() => { window.__game.perf.userSet = true; });
+log('in game');
 const cdp = await ctx.newCDPSession(page);
 if (cpuRate > 1) await cdp.send('Emulation.setCPUThrottlingRate', { rate: cpuRate });
 await page.waitForTimeout(1500);
@@ -114,7 +115,7 @@ Object.assign(out, await page.evaluate(async () => {
     const time = (f, n = 4) => { f(); sync(); const t = performance.now(); for (let i = 0; i < n; i++) f(); sync(); return +((performance.now() - t) / n).toFixed(1); };
     const vis = (pred) => { const l = []; scene.traverse((n) => { if (n.visible && pred(n)) { l.push(n); n.visible = false; } }); return () => l.forEach((n) => (n.visible = true)); };
     const b = {}; b.scene = time(() => R.render(scene, g.camera));
-    const parts = { grass: (n) => n.isMesh && n.geometry?.isInstancedBufferGeometry, water: (n) => n.isMesh && n.material?.uniforms?.tRefl, instanced: (n) => n.isInstancedMesh, terrain: (n) => n.isMesh && !n.isInstancedMesh && n.geometry?.attributes?.position?.count === 321 * 321, sky: (n) => n.isMesh && n.renderOrder === -1 };
+    const parts = { characters: (n) => n.isSkinnedMesh, outlines: (n) => n.isMesh && n.userData.isOutline, grass: (n) => n.isMesh && n.geometry?.isInstancedBufferGeometry, water: (n) => n.isMesh && n.material?.uniforms?.tRefl, instanced: (n) => n.isInstancedMesh, terrain: (n) => n.isMesh && !n.isInstancedMesh && n.geometry?.attributes?.position?.count === 321 * 321, sky: (n) => n.isMesh && n.renderOrder === -1 };
     for (const [k, p] of Object.entries(parts)) { const undo = vis(p); b['without_' + k] = time(() => R.render(scene, g.camera)); undo(); }
     o.gpuMs = b; }
   o.jsHeapMB = performance.memory ? +(performance.memory.usedJSHeapSize / 1048576).toFixed(0) : null;
