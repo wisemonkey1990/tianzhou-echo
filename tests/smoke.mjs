@@ -78,7 +78,7 @@ try {
     if (!document.querySelector('#menu').classList.contains('hide')) document.querySelector('#menu [data-close]').click();
     // shrine: gain ability 0, then leave
     g.enterShrine(g.SHRINES[0]); await wait(1500);
-    out.ability = !!g.P.abil[0];
+    out.ability = !!g.P.abil[0] && !!g.P.abil[3];
     g.dlg.q = []; g.dlg.open = false; document.querySelector('#dialog').classList.add('hide');
     g.exitShrine(); await wait(1500);
     // menus
@@ -94,7 +94,7 @@ try {
   });
   check('player simulation stays finite', r.moved);
   check('attack and bow input', r.combat && r.aimed, r.combatErr || (r.aimed ? '' : 'bow did not aim'));
-  check('shrine grants ability', r.ability);
+  check('first trial grants its ability and 缀合', r.ability);
   check('menus open', r.menu);
   check('cooking panel opens', r.cook);
   check('frames render', r.frames > 0 && r.calls > 0, `${r.frames} frames/5s, ${r.calls} calls, ${r.tris} tris`);
@@ -126,6 +126,47 @@ try {
   check('clay pots do not burn', el.potFireproof);
   check('grass fire spreads and lifts an updraft', el.grassLit && el.heatDraft && el.grassSpread, JSON.stringify(el));
   check('ice freezes an enemy', el.enemyFrozen);
+
+  // stage 1: blades wear out and break, fused arrows carry an element, 缀合 bonds two planks
+  const st1 = await page.evaluate(() => {
+    const g = window.__game, P = g.P, out = {}, V = P.pos.constructor;
+    // a fragile blade breaks on its last hit and the hero falls back to another
+    g.fn.giveWeapon('glass'); P.weapon = 'glass'; P.gear.glass.dur = 1;
+    out.gotGlass = P.weapons.includes('glass');
+    out.wear = g.fn.wearWeapon();
+    out.broke = !P.weapons.includes('glass') && !P.gear.glass && P.weapon !== 'glass' && P.weapons.includes(P.weapon);
+    // fusing through the inventory menu: a horn on the starter blade
+    P.inv.horn = 2; g.openMenu('inv');
+    const fb = document.querySelector('#fz [data-f="horn"]'); if (fb) fb.click();
+    out.fused = P.gear.travel.fuse === 'horn' && P.inv.horn === 1;
+    document.querySelector('#menu [data-close]').click();
+    // a frost-lotus arrow: one lotus used, the arrow carries ice
+    P.inv.lotus = 1; P.arrowFuse = 'lotus'; P.arrows = 5; const n0 = g.arrowsL.length;
+    g.shootArrow(); const a = g.arrowsL[g.arrowsL.length - 1];
+    out.iceArrow = g.arrowsL.length === n0 + 1 && a.el === 'ice' && P.inv.lotus === 0 && P.arrowFuse === null;
+    // timber: the pile appears near the village, two planks bond, fire breaks the bond
+    P.pos.set(-62, g.terrainH(-62, 118) + 0.1, 118); g.bond.updateTimber(0.016);
+    const planks = g.bond.parts.filter((p) => p.kind === 'plank');
+    out.pile = g.bond.parts.length >= 6 && planks.length >= 2 && g.things.some((t) => t.kind === 'log');
+    if (planks.length >= 2) {
+      const [A, B] = [planks[3], planks[0]]; P.en = 100;
+      g.bond.hold(A.thing); out.held = A.held === true;
+      const b = B.body.translation(); A.body.setTranslation({ x: b.x, y: b.y + 0.15, z: b.z }, true); A.body.setRotation(B.body.rotation(), true);
+      g.phys.step(1 / 60, P.pos);
+      g.bond.release(); out.bonded = g.bond.bonds.length === 1 && !A.held;
+      P.pos.set(-62, g.terrainH(-62, 150) + 0.1, 150); // step back from the fire
+      g.applyElement(new V(A.mesh.position.x, A.mesh.position.y, A.mesh.position.z), 'fire', 0.4);
+      for (let i = 0; i < 200 && !A.gone; i++) g.updateElements(0.1);
+      out.burnt = !!A.gone && g.bond.bonds.length === 0;
+    }
+    return out;
+  });
+  check('a blade breaks and the hero falls back', st1.gotGlass && st1.wear === 'broke' && st1.broke, JSON.stringify(st1));
+  check('fusing a material onto a blade', st1.fused, JSON.stringify(st1));
+  check('a fused arrow carries its element', st1.iceArrow, JSON.stringify(st1));
+  check('timber pile appears near the village', st1.pile, JSON.stringify(st1));
+  check('缀合 holds a plank and bonds it to another', st1.held && st1.bonded, JSON.stringify(st1));
+  check('a burnt plank drops its bond', st1.burnt, JSON.stringify(st1));
 
   // save format v2: an old v1 save loads, is rewritten as v2, and the v1 copy stays as a backup
   const sv = await page.evaluate(() => {

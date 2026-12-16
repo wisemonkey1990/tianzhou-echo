@@ -39,9 +39,21 @@ export async function makePhysics({ terrainH, size = 1000, n = 256 }) {
     b.sleep();
     const pr = { mesh, body: b, hx, hy, hz, home: p.clone(), homeQ: q.clone() }; props.push(pr); return pr;
   }
+  // bond two props where they touch, keeping how they sit against each other right now (缀合)
+  const conj = (q) => ({ x: -q.x, y: -q.y, z: -q.z, w: q.w });
+  const qmul = (a, b) => ({ w: a.w * b.w - a.x * b.x - a.y * b.y - a.z * b.z, x: a.w * b.x + a.x * b.w + a.y * b.z - a.z * b.y, y: a.w * b.y - a.x * b.z + a.y * b.w + a.z * b.x, z: a.w * b.z + a.x * b.y - a.y * b.x + a.z * b.w });
+  const rot = (q, v) => { const r = qmul(qmul(q, { x: v.x, y: v.y, z: v.z, w: 0 }), conj(q)); return { x: r.x, y: r.y, z: r.z }; };
+  function glue(a, b) {
+    const pa = a.body.translation(), qa = a.body.rotation(), pb = b.body.translation(), qb = b.body.rotation();
+    const w = { x: (pa.x + pb.x) / 2, y: (pa.y + pb.y) / 2, z: (pa.z + pb.z) / 2 };
+    const l1 = rot(conj(qa), { x: w.x - pa.x, y: w.y - pa.y, z: w.z - pa.z }), l2 = rot(conj(qb), { x: w.x - pb.x, y: w.y - pb.y, z: w.z - pb.z });
+    const j = world.createImpulseJoint(RAPIER.JointData.fixed(l1, conj(qa), l2, conj(qb)), a.body, b.body, true);
+    a.body.wakeUp(); b.body.wakeUp(); return j;
+  }
+  function unglue(j) { if (j && world.getImpulseJoint(j.handle)) world.removeImpulseJoint(j, true); }
   let acc = 0;
   return {
-    RAPIER, world, props, addStatic, remStatic, addBox,
+    RAPIER, world, props, addStatic, remStatic, addBox, glue, unglue,
     step(dt, hero) {
       heroBody.setNextKinematicTranslation({ x: hero.x, y: hero.y, z: hero.z });
       acc = Math.min(acc + dt, 0.1);

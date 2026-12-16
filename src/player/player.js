@@ -5,10 +5,14 @@ import { bake, buildBow, buildGlider, buildOwl, buildSword, mesh, outline, toon 
 import { addBlob, scene } from '../core/renderer.js';
 import { P } from '../core/state.js';
 import { VIL } from '../world/poi.js';
+import { fn } from '../core/util.js';
+import { toast } from '../core/hud.js';
+import { audio } from '../core/audio.js';
+import { emit } from '../core/particles.js';
+import { WEAPONS, gainWeapon, loseWeapon, maxDur, wear } from '../sim/gear.js';
 
 // ---------- player ----------
 P.pos.y = P.lastSafe.y = VIL.h; // P itself lives in shared state
-const WEAPONS = { travel: { name: '旅者短剑', dmg: 9, spd: 1 }, gale: { name: '青岚刃', dmg: 15, spd: 1.1 }, frost: { name: '霜脊大剑', dmg: 24, spd: 0.75, el: 'ice' } };
 
 // player model: skeletal-animated rig (CC0 motion library) dressed in 岚's original outfit
 const pm = (() => {
@@ -26,14 +30,34 @@ const pm = (() => {
 function swordToBack(s) { pm.B.spine003.add(s); s.position.set(0.12, 0.05, -0.2); s.rotation.set(0, 0, 2.6); }
 function swordToHand(s) { pm.B.handR.add(s); s.position.set(0, 0.08, 0.02); s.rotation.set(0, Math.PI / 2, 0); }
 swordToBack(pm.sword);
-function setSwordModel(kind) {
-  if (pm.curSword === kind) return; pm.curSword = kind;
+function setSwordModel(kind, fuse = null) {
+  const key = fuse ? `${kind}+${fuse}` : kind; if (pm.curSword === key) return; pm.curSword = key;
   const old = pm.sword; const inHand = old.parent === pm.B.handR; old.parent.remove(old);
-  const s = bake(buildSword(kind)); pm.sword = s; inHand ? swordToHand(s) : swordToBack(s);
+  const s = bake(buildSword(kind, fuse)); pm.sword = s; inHand ? swordToHand(s) : swordToBack(s);
 }
 
 addBlob(() => P.pos, 0.42, () => P.state !== 'swim' && P.state !== 'climb');
 // owl companion 萤
 const owl = (() => { const g = buildOwl(); scene.add(g); return g; })();
 
-export { WEAPONS, pm, swordToBack, swordToHand, setSwordModel, owl };
+// ---------- weapon wear (rules in sim/gear.js) ----------
+// a swing that landed on something: the blade wears, warns when it gets low and breaks at 0
+function wearWeapon() {
+  const k = P.weapon, g = P.gear[k], r = wear(k, g);
+  if (r === 'low') toast(`${WEAPONS[k].name}快要坏了（${g.dur}/${maxDur(k, g)}）`);
+  else if (r === 'broke') {
+    const next = loseWeapon(P.weapons, P.gear, k); P.weapon = next;
+    toast(`${WEAPONS[k].name}坏掉了！换上了${WEAPONS[next].name}`); audio.sfx('shatter');
+    emit(P.pos.clone().setY(P.pos.y + 1.1), 16, 0xe8edf2, 4, 0.5, 0.25, 6, 0.4);
+  }
+  return r;
+}
+// a blade found in a chest or dropped by a foe; owning it already repairs it
+function giveWeapon(k, from = '') {
+  if (!WEAPONS[k]) return;
+  const isNew = gainWeapon(P.weapons, P.gear, k);
+  toast(isNew ? `获得 ${WEAPONS[k].name}！${from}在背包中可以装备` : `又得到一把${WEAPONS[k].name}，耐久恢复满了`); audio.sfx('pickup');
+}
+Object.assign(fn, { wearWeapon, giveWeapon }); // called from later modules too
+
+export { WEAPONS, wearWeapon, giveWeapon, pm, swordToBack, swordToHand, setSwordModel, owl };

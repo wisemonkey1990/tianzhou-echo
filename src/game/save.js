@@ -13,7 +13,7 @@ import { SAVE_KEY, SAVE_KEY_V1, packSave, readSave } from './save-format.js';
 
 // ---------- save / load (format and migration: save-format.js) ----------
 Object.assign(fn, { saveGame }); // called from earlier modules
-const savedP = () => ({ pos: (S.inShrine ? savedOutside : P.pos).toArray(), hp: P.hp, maxHp: P.maxHp, maxSt: P.maxSt, inv: P.inv, foods: P.foods, arrows: P.arrows, weapons: P.weapons, weapon: P.weapon, abil: P.abil, sel: P.sel });
+const savedP = () => ({ pos: (S.inShrine ? savedOutside : P.pos).toArray(), hp: P.hp, maxHp: P.maxHp, maxSt: P.maxSt, inv: P.inv, foods: P.foods, arrows: P.arrows, weapons: P.weapons, weapon: P.weapon, gear: P.gear, arrowFuse: P.arrowFuse, abil: P.abil, sel: P.sel });
 // a fresh game's state, captured before anything is loaded: the defaults every load is filled from
 const FRESH = JSON.parse(JSON.stringify({ p: savedP(), q: Q, t: dayNight.t }));
 const KNOWN = { items: Object.keys(ITEMS), weapons: Object.keys(WEAPONS) };
@@ -26,6 +26,7 @@ function loadGame() {
   if (!r) return false;
   const d = r.data;
   Object.assign(P, d.p, { pos: new THREE.Vector3().fromArray(d.p.pos) }); P.lastSafe.copy(P.pos); P.st = P.maxSt;
+  if (P.abil[0] && !P.abil[3]) P.abil[3] = true; // saves from before 缀合: it comes with the first trial
   Object.assign(Q, d.q); dayNight.t = d.t;
   Q.opened.forEach((id) => { if (chests[id]) chests[id].open = true; });
   SHRINES.forEach((s) => { if (Q.shrines[s.id]) { s.gem.material.color.set(0xffd36b); s.portal.material.color.set(0xffd36b); s.beam.visible = !s.mini; if (pillarGlow[s.id]) pillarGlow[s.id].material.color.set(0xffd36b); } });

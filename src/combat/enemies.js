@@ -13,7 +13,7 @@ import { breakCrate, hitBreakables, nearTrees } from '../world/breakables.js';
 import { crates } from '../world/props.js';
 import { cam } from '../player/camera.js';
 import { G, hurt } from '../player/locomotion.js';
-import { WEAPONS } from '../player/player.js';
+import { WEAPON_DROPS, weaponEl } from '../sim/gear.js';
 import { EL, SHATTER_MULT, clearElem, elemDps, hitElem, newElem, stepElem } from '../sim/elements.js';
 import { applyElement, iceShell } from '../world/elemental.js';
 
@@ -93,23 +93,25 @@ function killEnemy(e) {
   emit(e.pos.clone().setY(e.pos.y + 0.8), 40, 0x9a6ad0, 5, 1.1, 0.6, -1, 1.2);
   audio.sfx('poof');
   for (const [it, p] of e.d.drops) if (rand() < p) fn.addItem(it, 1);
+  // at most one blade per foe; Math.random keeps the seeded world stream untouched
+  if (!e.shrine) for (const [k, p] of WEAPON_DROPS[e.type] || []) if (Math.random() < p) { fn.giveWeapon(k, `${e.d.name}掉落了它。`); break; }
   if (e.shrine) fn.checkCombatShrine(e.shrine);
 }
 function meleeHit(dmg) {
-  const fx = -Math.sin(P.yaw), fz = -Math.cos(P.yaw); let hit = false;
+  const fx = -Math.sin(P.yaw), fz = -Math.cos(P.yaw); let hit = false, worn = false;
   for (const e of enemies) {
     if (!e.alive) continue;
     const dx = e.pos.x - P.pos.x, dz = e.pos.z - P.pos.z, dy = e.pos.y - P.pos.y, d = Math.hypot(dx, dz);
-    if (d < 2.6 + e.d.r && Math.abs(dy) < 2.5 && (dx * fx + dz * fz) / (d || 1) > -0.1) { damageEnemy(e, dmg, P.pos); hit = true; }
+    if (d < 2.6 + e.d.r && Math.abs(dy) < 2.5 && (dx * fx + dz * fz) / (d || 1) > -0.1) { damageEnemy(e, dmg, P.pos); hit = worn = true; }
   }
-  if (S.boss.active && S.boss.alive) { const d = S.boss.core.position.distanceTo(P.pos.clone().setY(P.pos.y + 1)); if (d < 4.5 + (S.boss.stun > 0 ? 1.5 : 0)) { fn.damageBoss(dmg * (S.boss.stun > 0 ? 1.4 : 0.35)); hit = true; } }
-  if (hitBreakables(P.pos.clone().setY(P.pos.y + 0.8), 2.2, { x: fx, z: fz }, 1, P.pos)) hit = true;
+  if (S.boss.active && S.boss.alive) { const d = S.boss.core.position.distanceTo(P.pos.clone().setY(P.pos.y + 1)); if (d < 4.5 + (S.boss.stun > 0 ? 1.5 : 0)) { fn.damageBoss(dmg * (S.boss.stun > 0 ? 1.4 : 0.35)); hit = worn = true; } }
+  if (hitBreakables(P.pos.clone().setY(P.pos.y + 0.8), 2.2, { x: fx, z: fz }, 1, P.pos)) hit = worn = true;
   // an element blade's third swing lets its element out in front of you
-  const wel = WEAPONS[P.weapon]?.el;
+  const wel = weaponEl(P.weapon, P.gear[P.weapon]);
   if (wel && P.combo === 2) applyElement(new THREE.Vector3(P.pos.x + fx * 1.8, P.pos.y + 0.9, P.pos.z + fz * 1.8), wel, 1.6);
   for (const c of crates) { const m = c.mesh.position; const dx = m.x - P.pos.x, dz = m.z - P.pos.z, d = Math.hypot(dx, dz);
     if (!c.broken && d < 2.4 && Math.abs(m.y - P.pos.y - 0.6) < 1.8 && (dx * fx + dz * fz) / (d || 1) > 0.2) { c.hp = (c.hp ?? 3) - (P.combo === 2 ? 2 : 1);
-      if (c.hp <= 0) breakCrate(c); else { S.phys.impulse(c, fx * dmg * 4, 6 + dmg * 0.6, fz * dmg * 4, { x: m.x, y: m.y + 0.3, z: m.z }); audio.sfx('hit'); emit(m.clone(), 6, 0xc8a070, 3, 0.4, 0.3); } hit = true; } }
+      if (c.hp <= 0) breakCrate(c); else { S.phys.impulse(c, fx * dmg * 4, 6 + dmg * 0.6, fz * dmg * 4, { x: m.x, y: m.y + 0.3, z: m.z }); audio.sfx('hit'); emit(m.clone(), 6, 0xc8a070, 3, 0.4, 0.3); } hit = worn = true; } }
   // shake trees: leaves fall, broadleaf trees may drop fruit
   for (const t of nearTrees(P.pos.x, P.pos.z, 2.6)) {
     const dx = t.x - P.pos.x, dz = t.z - P.pos.z, d = Math.hypot(dx, dz); if ((dx * fx + dz * fz) / (d || 1) < 0.2) continue;
@@ -118,6 +120,7 @@ function meleeHit(dmg) {
     break;
   }
   if (hit) { cam.shake = 0.12; S.hitstop = 0.05; }
+  if (worn) fn.wearWeapon();
 }
 S.hitstop = 0;
 function updateEnemies(dt) {

@@ -40,6 +40,7 @@ const act = {
   aim: () => mbR || pb(6), shoot: () => S.mbLp || pbt(7),
   roll: () => tap('KeyC') || pbt(13),
   abilHeld: () => down('KeyQ') || pb(5), abilCycle: () => pbt(4),
+  arrowCycle: () => tap('KeyX') || pbt(12),
 };
 
 export { pad, down, act, tap, pbt, keys, pressed, pollPad };

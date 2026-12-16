@@ -7,7 +7,6 @@ import { emit } from '../core/particles.js';
 import { audio } from '../core/audio.js';
 import { campfires } from '../world/poi.js';
 import { ITEMS } from '../world/pickups.js';
-import { WEAPONS } from '../player/player.js';
 import { respawnEnemies } from '../combat/enemies.js';
 
 // ---------- items / cooking ----------
@@ -57,7 +56,7 @@ function openChest(c) {
   const L = c.loot;
   if (L.arrows) { P.arrows += L.arrows; toast(`获得 箭 ×${L.arrows}`); }
   if (L.cryst) addItem('cryst', L.cryst);
-  if (L.weapon) { if (!P.weapons.includes(L.weapon)) P.weapons.push(L.weapon); toast(`获得 ${WEAPONS[L.weapon].name}！在背包中可以装备`); }
+  if (L.weapon) fn.giveWeapon(L.weapon);
   if (L.food) { P.foods.push({ ...FOODS[L.food], desc: foodDesc(FOODS[L.food]) }); toast(`获得 ${FOODS[L.food].name}`); }
   if (L.seed) { P.maxSt += 20; P.st = P.maxSt; toast('获得 天风羽：精力上限提升！'); }
   fn.saveGame();

@@ -29,7 +29,10 @@ function enterShrine(s) {
     audio.mood = 'shrine';
     if (s.ability >= 0 && !P.abil[s.ability]) {
       P.abil[s.ability] = true; P.sel = s.ability;
-      say([{ n: '回响', t: `「${s.name}」……织光手甲记起了「${ABIL[s.ability].name}」的力量。` }, { n: '萤', t: ABIL[s.ability].desc + (isTouch ? ' 按住「能」键瞄准，松开释放。' : ' 按住 Q 瞄准，松开释放。') }]);
+      const lines = [{ n: '回响', t: `「${s.name}」……织光手甲记起了「${ABIL[s.ability].name}」的力量。` }, { n: '萤', t: ABIL[s.ability].desc + (isTouch ? ' 按住「能」键瞄准，松开释放。' : ' 按住 Q 瞄准，松开释放。') }];
+      // the first trial also wakes 缀合 (ability 3): grab loose timber and crates and bond them
+      if (s.ability === 0 && !P.abil[3]) { P.abil[3] = true; lines.push({ n: '萤', t: `咕！手甲还亮起了「${ABIL[3].name}」：${ABIL[3].desc}${isTouch ? '' : '（按 4 切换，抓着时滚轮调远近、R 转向）'}村子南边就堆着一些木料。` }); }
+      say(lines);
     } else if (s.ability === -1 && !Q.shrines[3]) {
       say([{ n: '回响', t: '「战之试」——以你的剑证明你的意志。击败所有对手。' }]);
       enemies.filter((e) => e.shrine === s).forEach((e) => { scene.remove(e.m); e.alive = false; });

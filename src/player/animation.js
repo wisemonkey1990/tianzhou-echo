@@ -26,7 +26,7 @@ function animatePlayer(dt) {
   S.animT += dt; const r = pm.root; r.position.copy(P.pos);
   if (P.state === 'climb') { r.position.x += P.climb.nx * (P.climb.kind === 'terrain' ? 0.25 : -0.05); r.position.z += P.climb.nz * (P.climb.kind === 'terrain' ? 0.25 : -0.05); }
   r.rotation.y = P.yaw;
-  setSwordModel(P.weapon);
+  setSwordModel(P.weapon, P.gear[P.weapon]?.fuse);
   const sp = Math.hypot(P.vel.x, P.vel.z);
   P.gSp = lerp(P.gSp ?? 0, P.state === 'ground' ? sp : 0, Math.min(1, dt * 10));
   const gs = P.gSp;

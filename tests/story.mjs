@@ -157,10 +157,11 @@ try {
   await ev(() => window.__story.god(true));
   await playShrine(0); await playShrine(1);
   const mid = await ev(() => ({ save: window.__story.save(), maxHp: window.__game.P.maxHp }));
-  check('halfway: save holds two trials', mid.save?.q.shrines.slice(0, 4).join() === 'true,true,false,false' && mid.save.p.abil.join() === 'true,true,false');
+  // 缀合 (ability 3) comes with the first trial
+  check('halfway: save holds two trials', mid.save?.q.shrines.slice(0, 4).join() === 'true,true,false,false' && mid.save.p.abil.join() === 'true,true,false,true');
   await continueFromSave();
   const loaded = await ev(() => { const g = window.__game, s1 = g.SHRINES[1]; return { q: g.Q, abil: g.P.abil, maxHp: g.P.maxHp, near: Math.hypot(g.P.pos.x - s1.x, g.P.pos.z - s1.z) }; });
-  must('halfway: continue restores the story', loaded.q.main === 1 && loaded.q.shrines.slice(0, 4).join() === 'true,true,false,false' && loaded.abil.join() === 'true,true,false',
+  must('halfway: continue restores the story', loaded.q.main === 1 && loaded.q.shrines.slice(0, 4).join() === 'true,true,false,false' && loaded.abil.join() === 'true,true,false,true',
     JSON.stringify({ main: loaded.q.main, shrines: loaded.q.shrines, abil: loaded.abil }));
   check('halfway: rewards and position restored', loaded.maxHp === mid.maxHp && loaded.near < 20, `maxHp ${loaded.maxHp}/${mid.maxHp}, ${loaded.near.toFixed(1)} m from 构筑之试`);
   await ev(() => window.__story.god(true));
