@@ -1,9 +1,9 @@
 // 天轴回响 — skinned, skeletal-animated characters.
 // Body rig + motion clips: Quaternius "Universal Animation Library" (CC0 1.0).
 // Outfits, faces, hair, colours and accessories are original designs built here.
-import * as THREE from './three.module.min.js';
+import * as THREE from 'three';
 import { loadAsset } from './assetload.js';
-import * as SkeletonUtils from './addons/utils/SkeletonUtils.js';
+import * as SkeletonUtils from '../../vendor/addons/utils/SkeletonUtils.js';
 import { toon, gradTex, buildHuman, bake, mesh } from './models.js';
 
 let BASE = null;

@@ -1,0 +1,15 @@
+{
+  "posHash": -690337.34,
+  "objects": 2147,
+  "meshes": 1558,
+  "verts": 7220084,
+  "lights": 11,
+  "interactables": 53,
+  "enemies": 34,
+  "shrines": 9,
+  "campfires": 5,
+  "breakables": 52,
+  "houses": 4,
+  "h0": 21.7543,
+  "h1": 5.5855
+}

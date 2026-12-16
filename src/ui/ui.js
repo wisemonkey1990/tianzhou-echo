@@ -1,0 +1,173 @@
+// 天轴回响 — original open-world adventure. All content original.
+import * as THREE from 'three';
+import { $, S, angDiff, clamp, fn, lerp } from '../core/util.js';
+import { VH, VW, camera, toggleLandscape } from '../core/renderer.js';
+import { P, Q, T, dlg, isTouch, perf } from '../core/state.js';
+import { closePanels, dmgEls, toast, unlockPointer } from '../core/hud.js';
+import { emit } from '../core/particles.js';
+import { audio } from '../core/audio.js';
+import { HT, NP, SEA, WH, terrain } from '../world/terrain.js';
+import { interactables, markers } from '../world/poi.js';
+import { CROWN, chests, islands } from '../world/islands.js';
+import { MAIN_SHRINES, SHRINES, mainDone } from '../world/shrines.js';
+import { ITEMS, pickups, setPickupVisible } from '../world/pickups.js';
+import { WEAPONS } from '../player/player.js';
+import { act } from '../player/input.js';
+import { cam } from '../player/camera.js';
+import { ABIL, selAbil } from '../combat/abilities.js';
+import { addItem, eatFood, eatRaw } from '../game/items.js';
+import { exitShrine, savedOutside } from '../game/shrine-flow.js';
+
+// ---------- UI ----------
+Object.assign(fn, { openMenu }); // called from earlier modules
+const heartSVG = (f) => `<svg viewBox="0 0 24 24"><defs><clipPath id="hc${f}"><rect x="0" y="${24 - 24 * f}" width="24" height="24"/></clipPath></defs><path d="M12 2 L21 11 L12 22 L3 11Z" fill="rgba(0,0,0,.45)" stroke="#f2c66d" stroke-width="1.5"/><path d="M12 2 L21 11 L12 22 L3 11Z" fill="#ff6b5a" clip-path="url(#hc${f})"/><path d="M12 5 L17 11 L12 9Z" fill="rgba(255,255,255,.5)" clip-path="url(#hc${f})"/></svg>`;
+let lastHud = '';
+function renderHUD() { renderHUD1(); renderHUD2(); }
+function renderHUD1() {
+  const key = P.hp + '/' + P.maxHp;
+  if (key !== lastHud) { lastHud = key; let h = ''; for (let i = 0; i < P.maxHp / 4; i++) h += heartSVG(clamp((P.hp - i * 4) / 4, 0, 1)); $('#hearts').innerHTML = h; }
+  $('#energy i').style.width = P.en + '%';
+  renderStam();
+}
+function renderStam() {
+  const sp = P.pos.clone().setY(P.pos.y + 2.3).project(camera); const st = $('#stam');
+  st.style.left = ((sp.x + 1) / 2 * VW()) + 'px'; st.style.top = ((1 - sp.y) / 2 * VH()) + 'px';
+  st.style.opacity = P.st < P.maxSt - 0.5 ? 1 : 0; st.style.width = (64 * P.maxSt / 100) + 'px'; st.style.marginLeft = (-32 * P.maxSt / 100) + 'px';
+  st.firstChild.style.width = (P.st / P.maxSt * 100) + '%'; st.classList.toggle('ex', P.ex);
+}
+function renderHUD2() {
+  $('#cross').classList.toggle('hide', !(P.aim || S.abilAiming));
+  const wp = WEAPONS[P.weapon];
+  $('#weapon').innerHTML = `<b>${wp.name}</b><br>攻击 ${wp.dmg}${P.atkBuff > 0 ? ' <span style="color:#ff8a5c">▲ 火椒之力</span>' : ''}<br>箭 × ${P.arrows}　雾晶 × ${P.inv.cryst}`;
+  // abilities
+  const icons = ['<svg viewBox="0 0 24 24" fill="none" stroke="#9ff0ff" stroke-width="2"><path d="M4 20 L18 6"/><circle cx="19" cy="5" r="2.5"/><path d="M4 20 l3-1 -2-2z" fill="#9ff0ff"/></svg>', '<svg viewBox="0 0 24 24" fill="none" stroke="#9ff0ff" stroke-width="2"><path d="M3 15 L12 19 L21 15 L12 11Z"/><path d="M3 15 v-4 L12 7 L21 11 v4"/></svg>', '<svg viewBox="0 0 24 24" fill="none" stroke="#baffd8" stroke-width="2"><path d="M6 20 C4 14 10 12 8 6"/><path d="M12 21 C10 15 16 12 14 4"/><path d="M18 20 C16 14 20 12 19 8"/></svg>'];
+  const ak = P.abil.map((a) => +a).join('') + P.sel;
+  if ($('#ability').dataset.k !== ak) { $('#ability').dataset.k = ak; $('#ability').innerHTML = ABIL.map((a, i) => `<div class="ab ${P.sel === i ? 'on' : ''} ${P.abil[i] ? '' : 'lock'}" data-i="${i}"><kbd>${i + 1}</kbd>${icons[i]}<small>${a.name}</small></div>`).join(''); $('#ability').querySelectorAll('.ab').forEach((d) => d.addEventListener('pointerdown', (e) => { e.stopPropagation(); selAbil(+d.dataset.i); })); }
+  // compass
+  const items = [['北', 0], ['东', Math.PI / 2], ['南', Math.PI], ['西', -Math.PI / 2]].map(([t, a]) => ({ t, a, c: 'dir' }));
+  const qt = questTarget();
+  for (const m of markers) { if (m.type === 'fire' || m.type === 'town') continue; const d = Math.hypot(m.x - P.pos.x, m.z - P.pos.z); if (d > 260 || d < 4) continue; items.push({ t: m.type === 'shrine' ? (Q.shrines[m.s.id] ? '◆' : '◇') : '▲', a: Math.atan2(m.x - P.pos.x, -(m.z - P.pos.z)), c: 'mk' }); }
+  if (qt) items.push({ t: '★', a: Math.atan2(qt.x - P.pos.x, -(qt.z - P.pos.z)), c: 'mk q' });
+  const heading = Math.atan2(-Math.sin(cam.yaw), Math.cos(cam.yaw)) ; // facing angle measured from north (−z) clockwise
+  const hd = heading;
+  const W = $('#compass').clientWidth;
+  $('#compass').innerHTML = items.map((it) => { const d = angDiff(hd, it.a); if (Math.abs(d) > 1.4) return ''; return `<span class="${it.c}" style="left:${W / 2 + d / 1.4 * W / 2}px">${it.t}</span>`; }).join('');
+  // quest
+  const qh = questText(); if ($('#quest')._h !== qh) { $('#quest')._h = qh; $('#quest').innerHTML = qh; }
+}
+function questTarget() {
+  if (Q.main === 0) return { x: -56, z: 147 };
+  if (Q.main === 1) { let best = null, bd = 1e9; for (const s of MAIN_SHRINES) if (!Q.shrines[s.id]) { const d = Math.hypot(s.x - P.pos.x, s.z - P.pos.z); if (d < bd) { bd = d; best = s; } } return best; }
+  if (Q.main === 2) return P.pos.y > 200 ? { x: CROWN.x, z: CROWN.z } : { x: 0, z: 18 };
+  return null;
+}
+function questText() {
+  if (S.inShrine) return `<b>回响试炼 · ${S.inShrine.name}</b>找到并触碰回响之核<br><span style="opacity:.7">（暂停菜单中可离开试炼）</span>`;
+  const n = mainDone();
+  const m = ['<b>醒来</b>和钟楼下的墨衡谈谈', `<b>回响试炼</b>点亮四处灯标（${n}/4）`, '<b>登临天轴</b>乘天风之柱登上天轴之冠，击败蚀心', '<b>天轴回响</b>自由探索苍垣'][Q.main];
+  return m + (Q.shroom === 1 ? `<br><br><b>汐的菌菇汤</b>采集林菌（${Math.min(P.inv.mush, 5)}/5）` : '');
+}
+function updateDmg(dt) { for (let i = dmgEls.length - 1; i >= 0; i--) { const e = dmgEls[i]; e.t -= dt; e.p.y += dt * 1.5; const s = e.p.clone().project(camera); e.d.style.left = ((s.x + 1) / 2 * VW()) + 'px'; e.d.style.top = ((1 - s.y) / 2 * VH()) + 'px'; e.d.style.opacity = e.t * 2; if (e.t <= 0 || s.z > 1) { e.d.remove(); dmgEls.splice(i, 1); } } }
+let regionName = '';
+const REGIONS = [[-60, 140, 60, '晨钟村', '钟声停歇的村落'], [0, 0, 40, '天轴遗址', '天与地曾经相连之处'], [170, 115, 95, '镜湖', '倒映天空的湖'], [260, 280, 170, '赤砂原', '风与沙的旷野'], [-280, 0, 160, '苔语林', '古木低语的森林'], [0, -320, 190, '霜脊山', '终年积雪的山脊']];
+function updateRegion() {
+  if (S.inShrine) return;
+  let name = null, sub = '';
+  if (P.pos.y > 120) { name = P.pos.y > 230 ? '天轴之冠' : '云上浮岛'; sub = '风之上的遗迹'; }
+  else for (const [x, z, r, n, s] of REGIONS) if (Math.hypot(P.pos.x - x, P.pos.z - z) < r) { name = n; sub = s; break; }
+  if (!name) name = '苍垣原野', sub = '辽阔的大地';
+  if (name !== regionName) { regionName = name; const R = $('#region'); R.querySelector('b').textContent = name; R.querySelector('small').textContent = sub; R.classList.add('show'); clearTimeout(R._t); R._t = setTimeout(() => R.classList.remove('show'), 3200); if (!Q.visited[name]) Q.visited[name] = 1; }
+}
+let promptTarget = null;
+function updateInteract() {
+  promptTarget = null; let bd = 1e9;
+  for (const it of interactables) { if (it.cond && !it.cond()) continue; const d = it.pos.distanceTo(P.pos); if (d < it.r && d < bd) { bd = d; promptTarget = it; } }
+  // pickups
+  let pk = null;
+  if (!S.inShrine) for (const p of pickups) { if (p.taken) continue; const d = Math.abs(p.x - P.pos.x) + Math.abs(p.z - P.pos.z); if (d < 2.2 && Math.abs(p.y - P.pos.y) < 2 && d < bd) { bd = d; pk = p; } }
+  const pr = $('#prompt');
+  if ((promptTarget || pk) && P.state !== 'dead') { pr.classList.remove('hide'); pr.innerHTML = `<kbd>${isTouch ? '交' : 'E'}</kbd>` + (pk ? '采集 ' + ITEMS[pk.type].name : promptTarget.label); } else pr.classList.add('hide');
+  if (S.touchBtns) {
+    S.touchBtns.use.classList.toggle('hide', !(promptTarget || pk));
+    S.touchBtns.abil.classList.toggle('hide', !P.abil.some(Boolean));
+    S.touchBtns.aim.classList.toggle('idle', P.arrows <= 0 && !T.aim);
+    const busy = P.state === 'climb' || P.state === 'glide' || P.state === 'swim';
+    S.touchBtns.attack.classList.toggle('idle', busy && !T.aim);
+    S.touchBtns.jump.textContent = P.state === 'climb' ? '蹬' : (P.state === 'air' || P.state === 'glide') ? '翔' : P.state === 'swim' ? '游' : '跳';
+  }
+  if (act.interact() && !dlg.open && (P.state === 'ground' || P.state === 'swim')) {
+    if (pk) { P.crouchT = 0.45; P.lookAt = new THREE.Vector3(pk.x, pk.y, pk.z); pk.taken = true; pk.t = 300; setPickupVisible(pk, false); addItem(pk.type, 1); emit(new THREE.Vector3(pk.x, pk.y + 0.3, pk.z), 8, 0xffffff, 2, 0.5, 0.3, -1); }
+    else if (promptTarget) promptTarget.act();
+  }
+}
+function updatePickups(dt) { for (const p of pickups) if (p.taken) { p.t -= dt; if (p.t <= 0) { p.taken = false; setPickupVisible(p, true); } } }
+
+// menus
+let menuTab = 'inv';
+document.querySelectorAll('[data-close]').forEach((b) => (b.onclick = closePanels));
+function openMenu(tab) { menuTab = tab; $('#menu').classList.remove('hide'); unlockPointer(); renderMenu(); }
+function renderMenu() {
+  const tabs = [['inv', '背包'], ['map', '地图'], ['quest', '任务'], ['sys', '系统']];
+  $('#mtabs').innerHTML = tabs.map(([k, t]) => `<button class="${k === menuTab ? 'on' : ''}" data-t="${k}">${t}</button>`).join('');
+  $('#mtabs').querySelectorAll('button').forEach((b) => (b.onclick = () => { menuTab = b.dataset.t; renderMenu(); }));
+  const B = $('#mbody');
+  if (menuTab === 'inv') {
+    B.innerHTML = `<h2>料理</h2><div class="grid" id="fl">${P.foods.length ? P.foods.map((f, i) => `<button class="item" data-i="${i}"><b>${f.name}</b><small>${f.desc}</small></button>`).join('') : '<div style="opacity:.6">还没有料理。在篝火旁按 E 烹饪。</div>'}</div>
+    <h2 style="margin-top:22px">食材与素材</h2><div class="grid" id="il">${Object.keys(P.inv).filter((k) => P.inv[k] > 0).map((k) => `<button class="item" data-k="${k}"><b>${ITEMS[k].name} ×${P.inv[k]}</b><small>${ITEMS[k].desc}${ITEMS[k].food ? '（点击生吃）' : ''}</small></button>`).join('') || '<div style="opacity:.6">空空如也</div>'}</div>
+    <h2 style="margin-top:22px">武器</h2><div class="grid" id="wl">${P.weapons.map((w) => `<button class="item ${w === P.weapon ? 'sel' : ''}" data-w="${w}"><b>${WEAPONS[w].name}</b><small>攻击 ${WEAPONS[w].dmg} · ${WEAPONS[w].spd < 1 ? '沉重' : WEAPONS[w].spd > 1 ? '轻快' : '均衡'}${w === P.weapon ? ' · 已装备' : ''}</small></button>`).join('')}</div>
+    <div style="margin-top:16px;opacity:.75">生命 ${P.hp / 4} / ${P.maxHp / 4} 心 · 精力上限 ${P.maxSt}</div>`;
+    B.querySelectorAll('#fl .item').forEach((b) => (b.onclick = () => { eatFood(+b.dataset.i); renderMenu(); }));
+    B.querySelectorAll('#il .item').forEach((b) => (b.onclick = () => { eatRaw(b.dataset.k); renderMenu(); }));
+    B.querySelectorAll('#wl .item').forEach((b) => (b.onclick = () => { P.weapon = b.dataset.w; audio.sfx('tick'); renderMenu(); }));
+  } else if (menuTab === 'map') {
+    B.innerHTML = '<canvas id="mapc" width="720" height="720"></canvas><div style="margin-top:8px;opacity:.7;font-size:14px">◇ 未完成的试炼　◆ 已完成　▲ 风塔 / 遗迹　🔥 篝火　★ 当前目标</div>';
+    drawMap($('#mapc'));
+  } else if (menuTab === 'quest') {
+    const n = mainDone();
+    B.innerHTML = `<div class="qlist">
+    <div class="${Q.main > 0 ? 'done' : ''}"><b>醒来</b><br>和晨钟村钟楼下的墨衡谈谈。</div>
+    <div class="${Q.main > 1 ? 'done' : ''}"><b>回响试炼（${n}/4）</b><br>${MAIN_SHRINES.map((s) => (Q.shrines[s.id] ? '◆ ' : '◇ ') + s.name).join('　')}</div>
+    <div><b>回响小试（${SHRINES.filter((s) => s.mini && Q.shrines[s.id]).length}/5）</b><br>${SHRINES.filter((s) => s.mini).map((s) => (Q.shrines[s.id] ? '◆ ' : '◇ ') + s.name).join('　')}<br>回响之印 ${Q.seals || 0} 枚（每 4 枚可换一次属性提升）</div>
+    <div class="${Q.main > 2 ? 'done' : ''}"><b>登临天轴</b><br>四处灯标亮起后，乘天轴遗址的天风之柱登上天轴之冠，击败蚀心。</div>
+    ${Q.shroom ? `<div class="${Q.shroom > 1 ? 'done' : ''}"><b>汐的菌菇汤</b><br>为镜湖边的汐采集 5 个林菌。</div>` : ''}
+    <div><b>浮岛宝藏</b><br>乘风塔登上浮岛，寻找先民的宝箱（已开启 ${Q.opened.length} / ${chests.length}）。</div></div>`;
+  } else {
+    B.innerHTML = `<h2>暂停</h2><div class="row"><button class="btn" id="mres">继续游戏</button><button class="btn" id="msave">保存游戏</button>${S.inShrine ? '<button class="btn" id="mexit">离开试炼</button>' : ''}<button class="btn" id="mstuck">回到上一个安全点</button>${isTouch ? '<button class="btn" id="mrot">切换横屏</button>' : ''}</div>
+    <div class="row">视角灵敏度 <input type="range" id="sens" min="0.0008" max="0.006" step="0.0002" value="${cam.sens}"></div>
+    <div class="row">音量 <input type="range" id="vol" min="0" max="1" step="0.05" value="${audio.vol}"></div>
+    <div class="row">画质 <button class="btn ${S.quality === 'low' ? 'sel' : ''}" data-q="low">流畅</button><button class="btn ${S.quality === 'high' ? 'sel' : ''}" data-q="high">精美</button></div>
+    <h2 style="margin-top:18px;font-size:22px">操作</h2>${$('#keyhelp').innerHTML}${isTouch ? '<p>触屏：左侧拖动移动，摇杆拖出圈外即冲刺；右侧滑动转视角，双击右侧翻滚；右下大键攻击，周围小键为跳跃、能力、弓，靠近可交互物体时出现「交」键；右上 ☰ 展开背包、地图等。</p>' : ''}`;
+    $('#mres').onclick = closePanels; $('#msave').onclick = () => { fn.saveGame(); toast('已保存'); };
+    if ($('#mexit')) $('#mexit').onclick = () => { closePanels(); exitShrine(); };
+    if ($('#mrot')) $('#mrot').onclick = () => { toggleLandscape(); closePanels(); };
+    $('#mstuck').onclick = () => { closePanels(); if (S.inShrine) P.pos.copy(S.inShrine.start); else P.pos.copy(P.lastSafe); P.state = 'ground'; P.vel.set(0, 0, 0); };
+    $('#sens').oninput = (e) => (cam.sens = +e.target.value); $('#vol').oninput = (e) => audio.setVol(+e.target.value);
+    B.querySelectorAll('[data-q]').forEach((b) => (b.onclick = () => { perf.userSet = true; S.renderScale = 1; fn.setQuality(b.dataset.q); renderMenu(); }));
+  }
+}
+let mapImg = null;
+function drawMap(cv) {
+  const x = cv.getContext('2d'), S = cv.width;
+  if (!mapImg) {
+    mapImg = document.createElement('canvas'); mapImg.width = mapImg.height = NP; const c = mapImg.getContext('2d'); const id = c.createImageData(NP, NP); const col = terrain.geometry.attributes.color.array;
+    const lin = (v) => Math.round(255 * (v <= 0.0031308 ? v * 12.92 : 1.055 * Math.pow(v, 1 / 2.4) - 0.055));
+    for (let k = 0; k < NP * NP; k++) { const h = HT[k]; const sh = k % NP > 0 ? clamp(1 + (HT[k] - HT[k - 1]) * 0.08, 0.7, 1.3) : 1; let r = lin(col[k * 3]) * sh, g = lin(col[k * 3 + 1]) * sh, b = lin(col[k * 3 + 2]) * sh; if (h < SEA) { const d = clamp(-h / 20, 0, 1); r = lerp(110, 30, d); g = lerp(190, 100, d); b = lerp(200, 140, d); } id.data.set([r, g, b, 255], k * 4); }
+    c.putImageData(id, 0, 0);
+  }
+  x.imageSmoothingEnabled = true; x.drawImage(mapImg, 0, 0, S, S);
+  const tp = (wx, wz) => [(wx + WH) / (WH * 2) * S, (wz + WH) / (WH * 2) * S];
+  x.font = '600 16px "Noto Sans SC",sans-serif'; x.textAlign = 'center';
+  for (const m of markers) {
+    const [px, py] = tp(m.x, m.z);
+    const sym = m.type === 'shrine' ? (Q.shrines[m.s.id] ? '◆' : '◇') : m.type === 'fire' ? '🔥' : m.type === 'town' ? '⌂' : '▲';
+    x.fillStyle = m.type === 'shrine' ? (Q.shrines[m.s.id] ? '#ffd36b' : '#7fe0ff') : '#fff'; x.strokeStyle = 'rgba(0,0,0,.7)'; x.lineWidth = 3;
+    x.strokeText(sym, px, py + 6); x.fillText(sym, px, py + 6);
+    if (m.type !== 'fire') { x.font = '13px "Noto Sans SC",sans-serif'; x.strokeText(m.label, px, py + 24); x.fillText(m.label, px, py + 24); x.font = '600 16px "Noto Sans SC",sans-serif'; }
+  }
+  for (const i of islands) { const [px, py] = tp(i.x, i.z); x.strokeStyle = 'rgba(255,255,255,.6)'; x.setLineDash([4, 4]); x.beginPath(); x.arc(px, py, i.r / (WH * 2) * S, 0, 7); x.stroke(); x.setLineDash([]); }
+  const qt = questTarget(); if (qt) { const [px, py] = tp(qt.x, qt.z); x.fillStyle = '#ffd36b'; x.font = '700 22px sans-serif'; x.strokeText('★', px, py - 10); x.fillText('★', px, py - 10); }
+  const pp = S.inShrine ? savedOutside : P.pos; const [px, py] = tp(pp.x, pp.z);
+  x.save(); x.translate(px, py); x.rotate(-P.yaw); x.fillStyle = '#ff5a4a'; x.strokeStyle = '#fff'; x.lineWidth = 2; x.beginPath(); x.moveTo(0, -11); x.lineTo(7, 8); x.lineTo(0, 4); x.lineTo(-7, 8); x.closePath(); x.fill(); x.stroke(); x.restore();
+}
+
+export { openMenu, promptTarget, renderHUD, renderStam, updateDmg, updateRegion, updateInteract, updatePickups };

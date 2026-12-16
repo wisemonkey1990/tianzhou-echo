@@ -1,8 +1,8 @@
 // 天轴回响 — village houses assembled from modular CC0 building pieces
 // (Quaternius "Medieval Village MegaKit", CC0 1.0). Layouts, colours and placement are our own.
-import * as THREE from './three.module.min.js';
+import * as THREE from 'three';
 import { loadAsset } from './assetload.js';
-import { mergeGeometries } from './addons/utils/BufferGeometryUtils.js';
+import { mergeGeometries } from '../../vendor/addons/utils/BufferGeometryUtils.js';
 import { gradTex, outlineMat } from './models.js';
 
 let KIT = null;

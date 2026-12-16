@@ -1,8 +1,8 @@
 // Loads our glTF-in-JSON assets without data: or blob: URLs (some hosts block them by policy).
 // Buffers are decoded from base64 by hand and handed to GLTFLoader as an in-memory GLB;
 // textures are decoded with createImageBitmap and attached to their materials afterwards.
-import * as THREE from './three.module.min.js';
-import { GLTFLoader } from './addons/loaders/GLTFLoader.js';
+import * as THREE from 'three';
+import { GLTFLoader } from '../../vendor/addons/loaders/GLTFLoader.js';
 
 const b64 = (s) => { const bin = atob(s); const u = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i); return u; };
 

@@ -1,0 +1,51 @@
+// 天轴回响 — original open-world adventure. All content original.
+import * as THREE from 'three';
+import { toon } from '../render/models.js';
+import { S, fn } from '../core/util.js';
+import { camera, scene } from '../core/renderer.js';
+import { P, camFwd } from '../core/state.js';
+import { toast } from '../core/hud.js';
+import { emit } from '../core/particles.js';
+import { audio } from '../core/audio.js';
+import { pointSolid, raycast } from '../world/colliders.js';
+import { hitBreakables } from '../world/breakables.js';
+import { cam } from '../player/camera.js';
+import { damageEnemy, enemies } from './enemies.js';
+
+// ---------- arrows ----------
+Object.assign(fn, { shootArrow }); // called from earlier modules
+const arrows = [];
+const arrowGeo = new THREE.CylinderGeometry(0.03, 0.03, 0.9, 4).rotateX(Math.PI / 2), arrowMat = toon(0xe8d8b0);
+function shootArrow() {
+  P.arrows--; audio.sfx('bow');
+  const o = P.pos.clone(); o.y += 1.45; o.x += Math.cos(cam.yaw) * 0.4; o.z -= Math.sin(cam.yaw) * 0.4;
+  const hit = raycast(camera.position.clone().addScaledVector(camFwd, cam.dist), camFwd, 140, 0.6);
+  const tgt = hit ? hit.point : camera.position.clone().addScaledVector(camFwd, 150);
+  const dir = tgt.sub(o).normalize();
+  const m = new THREE.Mesh(arrowGeo, arrowMat); m.position.copy(o); scene.add(m);
+  arrows.push({ m, pos: m.position, vel: dir.multiplyScalar(62), life: 8, stuck: false });
+}
+function updateArrows(dt) {
+  for (let i = arrows.length - 1; i >= 0; i--) {
+    const a = arrows[i]; a.life -= dt;
+    if (a.life <= 0) { scene.remove(a.m); arrows.splice(i, 1); continue; }
+    if (a.stuck) continue;
+    const steps = 3;
+    for (let k = 0; k < steps; k++) {
+      a.vel.y -= 9 * dt / steps; a.pos.addScaledVector(a.vel, dt / steps);
+      let hit = false;
+      for (const e of enemies) if (e.alive && e.m.visible && a.pos.distanceTo(e.pos.clone().setY(e.pos.y + (e.type === 'brute' ? 1.6 : 0.9))) < e.d.r + 0.4) { damageEnemy(e, 14, a.pos.clone().sub(a.vel)); hit = true; break; }
+      if (!hit && S.boss.active && S.boss.alive) {
+        if (a.pos.distanceTo(S.boss.eyeWorld) < 1.6 && S.boss.eyeOpen > 0.5) { S.boss.stunHit(); hit = true; }
+        else if (a.pos.distanceTo(S.boss.core.position) < 4) { fn.damageBoss(4); emit(a.pos, 8, 0xffffff, 3, 0.3, 0.3); hit = true; }
+      }
+      if (!hit && hitBreakables(a.pos, 0.15, null, 2, a.pos.clone().sub(a.vel))) hit = true;
+      if (hit) { scene.remove(a.m); arrows.splice(i, 1); break; }
+      if (S.inShrine && S.inShrine.targets) { const tg = S.inShrine.targets.find((t) => !t.lit && t.m.position.distanceTo(a.pos) < 1.1); if (tg) { tg.lit = true; tg.m.material.color.set(0xffd36b); audio.sfx('chest'); emit(a.pos, 16, 0xffd36b, 3, 0.5, 0.3); toast(`靶心命中（${S.inShrine.targets.filter((t) => t.lit).length}/3）`); scene.remove(a.m); arrows.splice(i, 1); break; } }
+      if (pointSolid(a.pos.x, a.pos.y, a.pos.z)) { a.stuck = true; a.life = 6; audio.sfx('thunk'); break; }
+    }
+    if (!a.stuck) a.m.lookAt(a.pos.clone().add(a.vel));
+  }
+}
+
+export { arrows, shootArrow, updateArrows };
