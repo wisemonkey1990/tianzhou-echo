@@ -143,6 +143,8 @@ function frame(now) {
   if (S.gameOn) updateBlobs();
   updateParticles(dt);
   audio.tick();
+  // world matrices once per frame; the shadow, reflection and main renders below all reuse them
+  scene.updateMatrixWorld();
   updateReflection();
   if (S.post && S.post.enabled) S.post.fx({ sunDir: skyU.sunDir.value, fogCol: skyU.hor.value, sunCol: skyU.sunCol.value, fogDen: S.inShrine ? 0 : 0.0009, fogFall: 0.016, rayK: S.inShrine ? 0 : 1 });
   if (S.post && S.post.enabled) S.post.render(camera.position.distanceTo(P.pos), S.inShrine ? 0.3 : dayNight.night, dt); else renderer.render(scene, camera);
@@ -155,4 +157,4 @@ if (isTouch) { const obs = new MutationObserver(() => { const tc = $('#tc'); if 
 $('#loading').textContent = '正在准备画面……';
 (renderer.compileAsync ? renderer.compileAsync(scene, camera) : Promise.resolve()).catch(() => {}).finally(() => { $('#loading').textContent = '世界已生成'; });
 requestAnimationFrame(frame);
-window.__game = { T, dayNight, breakables, nearCols, houses, pm, crates, phys: S.phys, perf, post: () => S.post, updatePuzzles, interactables, arrowsL: arrows, shootArrow, renderer, setQuality, sim: (n, dt) => { for (let i = 0; i < n; i++) { updatePlayer(dt); updateAbility(dt); pressed.clear(); } },  exitShrine, blocks, updraftsL: updrafts, P, Q, keys, pressed, cam, act, useAbility, openMenu, openCook, campfires, say, dlg,  enemies, SHRINES, enterShrine, completeShrine, boss, CROWN, startGame, terrainH };
+window.__game = { camera, scene, updateReflection, T, dayNight, breakables, nearCols, houses, pm, crates, phys: S.phys, perf, post: () => S.post, updatePuzzles, interactables, arrowsL: arrows, shootArrow, renderer, setQuality, sim: (n, dt) => { for (let i = 0; i < n; i++) { updatePlayer(dt); updateAbility(dt); pressed.clear(); } },  exitShrine, blocks, updraftsL: updrafts, P, Q, keys, pressed, cam, act, useAbility, openMenu, openCook, campfires, say, dlg,  enemies, SHRINES, enterShrine, completeShrine, boss, CROWN, startGame, terrainH };

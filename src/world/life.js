@@ -52,17 +52,31 @@ const life = (() => {
   };
 })();
 // planar water reflection (high quality only): mirror the camera across the sea plane and render at low res
-const mirrorCam = new THREE.PerspectiveCamera(); const reflPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0); let reflTick = 0;
+const mirrorCam = new THREE.PerspectiveCamera(); let reflTick = 0;
+// Oblique near plane (Lengyel): the mirror camera's near plane becomes the water plane, so nothing below
+// the water is drawn. Unlike renderer.clippingPlanes this needs no extra shader variants, so toggling the
+// reflection on and off doesn't force every material through a program change.
+const reflPlane = new THREE.Plane(), _cp = new THREE.Vector4(), _q = new THREE.Vector4();
+function obliqueNear(cam, worldPlane) {
+  reflPlane.copy(worldPlane).applyMatrix4(cam.matrixWorldInverse);
+  _cp.set(reflPlane.normal.x, reflPlane.normal.y, reflPlane.normal.z, reflPlane.constant);
+  const e = cam.projectionMatrix.elements;
+  _q.set((Math.sign(_cp.x) + e[8]) / e[0], (Math.sign(_cp.y) + e[9]) / e[5], -1, (1 + e[10]) / e[14]);
+  _cp.multiplyScalar(2 / _cp.dot(_q));
+  e[2] = _cp.x; e[6] = _cp.y; e[10] = _cp.z + 1; e[14] = _cp.w;
+  cam.projectionMatrixInverse.copy(cam.projectionMatrix).invert();
+}
+const waterPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), -SEA);
 function updateReflection() {
-  const on = S.quality !== 'low' && !S.inShrine && camera.position.y - SEA < 120;
+  const on = S.quality !== 'low' && !S.inShrine && camera.position.y > SEA && camera.position.y - SEA < 120;
   waterU.reflOn.value = on ? 0.9 : 0; if (!on || (reflTick++ & 1)) return;
   mirrorCam.copy(camera); mirrorCam.position.y = 2 * SEA - camera.position.y;
   const tgt = camera.position.clone().add(camFwd); tgt.y = 2 * SEA - tgt.y; mirrorCam.up.set(0, 1, 0); mirrorCam.lookAt(tgt); mirrorCam.updateMatrixWorld(); mirrorCam.updateProjectionMatrix();
   waterU.reflMat.value.multiplyMatrices(mirrorCam.projectionMatrix, mirrorCam.matrixWorldInverse);
-  reflPlane.constant = -SEA;
+  obliqueNear(mirrorCam, waterPlane);
   const wv = water.visible, gv = grass.visible; water.visible = false; grass.visible = false;
   const sh = renderer.shadowMap.autoUpdate; renderer.shadowMap.autoUpdate = false;
-  renderer.clippingPlanes = [reflPlane]; renderer.setRenderTarget(reflRT); renderer.render(scene, mirrorCam); renderer.setRenderTarget(null); renderer.clippingPlanes = [];
+  renderer.setRenderTarget(reflRT); renderer.render(scene, mirrorCam); renderer.setRenderTarget(null);
   renderer.shadowMap.autoUpdate = sh; water.visible = wv; grass.visible = gv;
 }
 // sit / sleep

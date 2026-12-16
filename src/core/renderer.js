@@ -18,6 +18,7 @@ renderer.setSize(VW(), VH());
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 const scene = new THREE.Scene();
+scene.matrixWorldAutoUpdate = false; // updated once per frame in main.js, not once per render() call
 scene.fog = new THREE.Fog(0xbfd8e8, 120, 900);
 const camera = new THREE.PerspectiveCamera(60, VW() / VH(), 0.1, 2200);
 S.post = null;
