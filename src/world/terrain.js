@@ -109,9 +109,24 @@ const terrain = (() => {
         diffuseColor.rgb=mix(diffuseColor.rgb,rock,smoothstep(.32,.55,slope)*.85);
         diffuseColor.rgb=mix(diffuseColor.rgb,diffuseColor.rgb*vec3(1.06,.98,.86),smoothstep(.55,.8,macro)*.4); }`);
   };
+  // The whole field stays one mesh (the map reads its colours) but is drawn as CHUNKS×CHUNKS tiles, so
+  // tiles behind the camera or off to the side are frustum-culled instead of all 205k triangles going
+  // to the GPU every frame. Each tile copies the vertices it uses, normals included (computed on the
+  // whole field above), so shading across tile edges is exactly what it was.
   const m = new THREE.Mesh(g, tmat);
   m.receiveShadow = true;
-  scene.add(m);
+  const CHUNKS = 8, CS = N / CHUNKS, idx = g.index.array, keys = ['position', 'normal', 'color'], src = keys.map((k) => g.attributes[k].array);
+  const tiles = new THREE.Group();
+  for (let cj = 0; cj < CHUNKS; cj++) for (let ci = 0; ci < CHUNKS; ci++) {
+    const remap = new Map(), dst = src.map(() => new Float32Array((CS + 1) * (CS + 1) * 3)), ix = [];
+    const vert = (k) => { let r = remap.get(k); if (r === undefined) { r = remap.size; remap.set(k, r); for (let a = 0; a < 3; a++) dst[a].set(src[a].subarray(k * 3, k * 3 + 3), r * 3); } return r; };
+    // the field's own triangles (PlaneGeometry: 6 indices per cell, row by row), same winding
+    for (let j = cj * CS; j < (cj + 1) * CS; j++) for (let i = ci * CS; i < (ci + 1) * CS; i++) { const o = (j * N + i) * 6; for (let t = 0; t < 6; t++) ix.push(vert(idx[o + t])); }
+    const cg = new THREE.BufferGeometry(); keys.forEach((k, a) => cg.setAttribute(k, new THREE.BufferAttribute(dst[a], 3)));
+    cg.setIndex(ix); cg.computeBoundingSphere();
+    const t = new THREE.Mesh(cg, tmat); t.receiveShadow = true; t.matrixAutoUpdate = false; tiles.add(t);
+  }
+  tiles.matrixAutoUpdate = false; scene.add(tiles);
   return m;
 })();
 function pathDist(x, z) {

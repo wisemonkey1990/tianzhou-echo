@@ -6,14 +6,16 @@ const load = (l) => l.split(',').map((f) => { const s = readFileSync(f, 'utf8');
 const [H, B] = process.argv.slice(2).map((l) => (l ? load(l) : null));
 const low = (rs, f) => Math.min(...rs.map(f).filter((v) => v != null && !Number.isNaN(v)));
 const rows = [
-  ['fps (phone CPU ×4, SwiftShader)', (r) => r.fps, 'max'],
+  // No fps row: with vsync off Chrome runs rAF ahead of what the GPU finishes, so the GPU row (a render
+  // timed with a pixel read-back) is the one that shows GPU cost, and GPU cost is what limits phones.
   ['frame interval median ms', (r) => r.frameIntervalMs?.median],
   ['frame interval p90 ms', (r) => r.frameIntervalMs?.p90],
   ['frame callback CPU median ms', (r) => r.frameCpuMs?.median],
   ['  render() submission ms', (r) => r.renderCpuMs?.median],
   ['  world matrices ms', (r) => r.matrixWorldMs?.median],
   ['  game update ms', (r) => r.updateCpuMs],
-  ['GPU time of one scene render ms', (r) => r.gpuMs?.scene],
+  ['GPU time of one frame ms (SwiftShader)', (r) => r.gpuMs?.scene],
+  ['  same at half resolution ms', (r) => r.gpuMs?.sceneHalfRes],
   ['draw calls per frame', (r) => r.drawCalls, 'first'],
   ['triangles per frame', (r) => r.triangles, 'first'],
   ['WebGL calls per frame', (r) => r.glCallsPerFrame, 'first'],
