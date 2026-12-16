@@ -38,8 +38,8 @@ function canPlace(x, z) { if (Math.hypot(x, z) > 430) return false; for (const f
       const geo = shareGeo(geo0);
       const im = new THREE.InstancedMesh(geo, mat, part.length); im.castShadow = true; im.receiveShadow = true;
       part.forEach((t, i) => { f(t, pv, e, sv, cc); q.setFromEuler(e); m4.compose(pv, q, sv); im.setMatrixAt(i, m4); im.setColorAt(i, cc); });
-      im.computeBoundingSphere(); scene.add(im);
-      if (ol) { const om = sway ? swayOutline(ol) : outlineMat.clone(); om.uniforms.w.value = ol; const o = new THREE.InstancedMesh(geo, om, part.length); o.instanceMatrix = im.instanceMatrix; o.boundingSphere = im.boundingSphere; scene.add(o); outlineMeshes.push(o); }
+      im.computeBoundingSphere(); im.matrixAutoUpdate = false; scene.add(im); // never moves: skip it in the per-frame matrix update
+      if (ol) { const om = sway ? swayOutline(ol) : outlineMat.clone(); om.uniforms.w.value = ol; const o = new THREE.InstancedMesh(geo, om, part.length); o.instanceMatrix = im.instanceMatrix; o.boundingSphere = im.boundingSphere; o.matrixAutoUpdate = false; scene.add(o); outlineMeshes.push(o); }
     }
   };
   const trunkM = toon(0xffffff);

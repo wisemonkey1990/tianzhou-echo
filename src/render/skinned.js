@@ -79,8 +79,12 @@ export function buildSkinned(o = {}) {
     }
     p.needsUpdate = true;
     g.setAttribute('color', new THREE.BufferAttribute(col, 3));
-    sm.material = skinToon(0.25); sm.castShadow = true; sm.receiveShadow = true; sm.frustumCulled = false;
-    const ol = new THREE.SkinnedMesh(g, skinOutline); ol.bind(sm.skeleton, sm.bindMatrix); ol.frustumCulled = false; ol.userData.isOutline = true; sm.parent.add(ol);
+    sm.material = skinToon(0.25); sm.castShadow = true; sm.receiveShadow = true;
+    // Frustum culling with a fixed sphere: the bind-pose bounds, padded so any animated pose (arms up,
+    // rolling, lying down) stays inside. Without it every character body and its outline was drawn each
+    // frame, behind the camera too. The outline shares the body's sphere.
+    g.computeBoundingSphere(); sm.boundingSphere = g.boundingSphere.clone(); sm.boundingSphere.radius = sm.boundingSphere.radius * 1.5 + 0.5;
+    const ol = new THREE.SkinnedMesh(g, skinOutline); ol.bind(sm.skeleton, sm.bindMatrix); ol.boundingSphere = sm.boundingSphere; ol.userData.isOutline = true; sm.parent.add(ol);
   }
   // --- original stylised head (face, hair, ponytail, hats) from the model library ---
   const h = buildHuman({ ...o, height: undefined });

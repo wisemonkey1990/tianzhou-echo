@@ -115,7 +115,9 @@ Object.assign(out, await page.evaluate(async () => {
     const time = (f, n = 4) => { f(); sync(); const t = performance.now(); for (let i = 0; i < n; i++) f(); sync(); return +((performance.now() - t) / n).toFixed(1); };
     const vis = (pred) => { const l = []; scene.traverse((n) => { if (n.visible && pred(n)) { l.push(n); n.visible = false; } }); return () => l.forEach((n) => (n.visible = true)); };
     const b = {}; b.scene = time(() => R.render(scene, g.camera));
-    const parts = { characters: (n) => n.isSkinnedMesh, outlines: (n) => n.isMesh && n.userData.isOutline, grass: (n) => n.isMesh && n.geometry?.isInstancedBufferGeometry, water: (n) => n.isMesh && n.material?.uniforms?.tRefl, instanced: (n) => n.isInstancedMesh, terrain: (n) => n.isMesh && !n.isInstancedMesh && n.geometry?.attributes?.position?.count === 321 * 321, sky: (n) => n.isMesh && n.renderOrder === -1 };
+    // same frame at half resolution: what's left is vertex work, the difference is pixel shading
+    { const pr = R.getPixelRatio(); R.setPixelRatio(pr / 2); b.sceneHalfRes = time(() => R.render(scene, g.camera)); R.setPixelRatio(pr); }
+    const parts = { characters: (n) => n.isSkinnedMesh, outlines: (n) => n.isMesh && n.userData.isOutline, grass: (n) => n.isMesh && n.geometry?.isInstancedBufferGeometry, water: (n) => n.isMesh && n.material?.uniforms?.tRefl, instanced: (n) => n.isInstancedMesh, terrain: (n) => n.isMesh && !n.isInstancedMesh && n.material?.type === 'MeshToonMaterial' && [321 * 321, 41 * 41].includes(n.geometry?.attributes?.position?.count), sky: (n) => n.isMesh && n.renderOrder === -1 };
     for (const [k, p] of Object.entries(parts)) { const undo = vis(p); b['without_' + k] = time(() => R.render(scene, g.camera)); undo(); }
     o.gpuMs = b; }
   o.jsHeapMB = performance.memory ? +(performance.memory.usedJSHeapSize / 1048576).toFixed(0) : null;
