@@ -11,6 +11,9 @@ An original open-world adventure game that runs in the browser, built with Three
 - 缀合: grab loose planks, logs and crates with the gauntlet, move and turn them in the air, and bond them together to build bridges and steps.
 - A wider world, built in zones only as you come near: 21 trials (new kinds: pressure plates, burnable barricades and latches, duels), the 云阙 sky-island chain above the south-west coast, 30 星籽 to find (stone stacks, mossy rocks, rings between islands), fortified camps whose foes fight as a squad (one wakes the rest, only two swing at once, the others circle), and 地脉暗层: a dark cavern under the ground, reached through chasms, where waking 萤根 roots pushes the darkness back.
 - A day and night cycle, water reflections, post effects, and cel-shaded rendering.
+- Weather that moves in fronts and differs by region: clear, cloudy, rain, thunderstorms and mist on the plains, snow on 霜脊山, blowing sand over 赤砂原, never rain above the clouds. A cloud deck painted into the sky thickens with the weather. Rain puts fires out and stops dry grass catching, makes rock slippery to climb, and the wind carries you while gliding. In a storm lightning strikes around you: a crackle on the ground warns of a strike close by, and it hurts foes and lights grass and wood even in the rain.
+- Music that follows where you are and what is happening (village, forest, lake, desert, mountain, sky, underground, night, rain, storm, fights and bosses) and fades between pieces, over beds of rain, wind, birds and crickets. A chime marks each new region.
+- Map pins in five colours (tap the map to place one, tap it to remove it), shown on the compass; a zoomed map view; the forecast under the map; the time and weather on the HUD; separate music and effects volume, and weather effects can be turned off for slower phones.
 - Touch controls for phones, including landscape mode.
 
 ## Development
@@ -50,7 +53,8 @@ src/core/             util (seeded random, noise, S shared state, fn late-bound 
                       renderer, state (player/quest/day state), hud, particles, audio
 src/sim/              pure game rules with no three.js or DOM (elements; gear: weapons, wear,
                       fusing; atlas: the stage-2 world's data; squad: camp tactics; story: stage-3 quests,
-                      bosses and companions), unit tested in Node
+                      bosses and companions; weather: fronts, climates, lightning and music
+                      pieces), unit tested in Node
 src/world/            terrain, sky, water, grass, colliders, things (registry of every physical
                       object), vegetation, structures (houses), breakables, points of interest,
                       updrafts, sky islands, shrines, props, physics, elemental (element runtime),
@@ -62,7 +66,8 @@ src/combat/           enemies, arrows, abilities (织光手甲), boss 蚀心
 src/game/             NPCs, items & cooking, shrine flow, day/night, save (v2 format, migrates
                       v1 saves on load), title/story flow,
                       quality, touch controls; quests (stage 3: new people, side quests,
-                      岩冠巨像 and 渊瞳, companions), which loads last
+                      岩冠巨像 and 渊瞳, companions) and weather (stage 4: rain, snow, sand,
+                      lightning, light, fog and the music piece), which load last
 src/ui/               HUD rendering, menus, map
 src/render/           procedural models, glTF loading, skinned characters, village kit, post effects
 vendor/               three.js r170 + addons, Rapier (bundled copies)

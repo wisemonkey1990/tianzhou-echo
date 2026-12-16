@@ -13,6 +13,7 @@ import { ARROW_FUSE, syncGear } from '../sim/gear.js';
 export const SAVE_KEY = 'tianzhou_echo_save_v2';
 export const SAVE_KEY_V1 = 'tianzhou_echo_save_v1';
 export const SAVE_VERSION = 2;
+export const PIN_MAX = 24, PIN_COLORS = 5; // map pins (stage 4)
 
 const isNum = (v) => typeof v === 'number' && Number.isFinite(v);
 const num = (v, d, lo = -Infinity, hi = Infinity) => (isNum(v) ? Math.min(hi, Math.max(lo, v)) : d);
@@ -58,6 +59,9 @@ export function normalize(d, defaults, known = {}) {
     else if (isObj(dv)) { if (isObj(v)) out.q[k] = clone(v); }
     else if (typeof dv === typeof v && (typeof v !== 'number' || isNum(v))) out.q[k] = v;
   }
+  // stage 4: map pins and the weather clock hold numbers only
+  if (Array.isArray(out.q.pins)) out.q.pins = out.q.pins.filter((m) => isObj(m) && isNum(m.x) && isNum(m.z)).slice(0, PIN_MAX).map((m) => ({ x: m.x, z: m.z, c: Math.round(num(m.c, 0, 0, PIN_COLORS - 1)) }));
+  if (isObj(D.q.wx)) { const w = isObj(out.q.wx) ? out.q.wx : {}; out.q.wx = { seed: Math.round(num(w.seed, 0, 0, 1e9)), seg: Math.round(num(w.seg, 0, 0, 1e9)), t: num(w.t, 0, 0, 1e4) }; }
   return out;
 }
 

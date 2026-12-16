@@ -19,6 +19,7 @@ import { cam } from '../player/camera.js';
 import { ABIL, selAbil } from '../combat/abilities.js';
 import { addItem, eatFood, eatRaw } from '../game/items.js';
 import { exitShrine, savedOutside } from '../game/shrine-flow.js';
+import { PIN_MAX } from '../game/save-format.js';
 const MINIS = () => [...SHRINES.filter((s) => s.mini), ...NEW_SHRINES];
 
 // ---------- UI ----------
@@ -54,10 +55,11 @@ function renderHUD2() {
   const qt = questTarget();
   for (const m of markers) { if (m.type === 'fire' || m.type === 'town' || m.type === 'npc' || m.type === 'boss') continue; const d = Math.hypot(m.x - P.pos.x, m.z - P.pos.z); if (d > 260 || d < 4) continue; items.push({ t: m.type === 'shrine' ? (Q.shrines[m.s.id] ? '◆' : '◇') : '▲', a: Math.atan2(m.x - P.pos.x, -(m.z - P.pos.z)), c: 'mk' }); }
   if (qt) items.push({ t: '★', a: Math.atan2(qt.x - P.pos.x, -(qt.z - P.pos.z)), c: 'mk q' });
+  if (!S.inShrine) for (const m of Q.pins) { const d = Math.hypot(m.x - P.pos.x, m.z - P.pos.z); if (d > 600 || d < 3) continue; items.push({ t: '●', a: Math.atan2(m.x - P.pos.x, -(m.z - P.pos.z)), c: 'mk', col: PIN_COL[m.c] }); }
   const heading = Math.atan2(-Math.sin(cam.yaw), Math.cos(cam.yaw)) ; // facing angle measured from north (−z) clockwise
   const hd = heading;
   const W = $('#compass').clientWidth;
-  $('#compass').innerHTML = items.map((it) => { const d = angDiff(hd, it.a); if (Math.abs(d) > 1.4) return ''; return `<span class="${it.c}" style="left:${W / 2 + d / 1.4 * W / 2}px">${it.t}</span>`; }).join('');
+  $('#compass').innerHTML = items.map((it) => { const d = angDiff(hd, it.a); if (Math.abs(d) > 1.4) return ''; return `<span class="${it.c}" style="left:${W / 2 + d / 1.4 * W / 2}px${it.col ? ';color:' + it.col : ''}">${it.t}</span>`; }).join('');
   // quest
   const qh = questText(); if ($('#quest')._h !== qh) { $('#quest')._h = qh; $('#quest').innerHTML = qh; }
 }
@@ -83,7 +85,8 @@ function updateRegion() {
   if (P.pos.y > 120) { name = P.pos.y > 230 ? '天轴之冠' : '云上浮岛'; sub = '风之上的遗迹'; }
   else for (const [x, z, r, n, s] of REGIONS) if (Math.hypot(P.pos.x - x, P.pos.z - z) < r) { name = n; sub = s; break; }
   if (!name) name = '苍垣原野', sub = '辽阔的大地';
-  if (name !== regionName) { regionName = name; const R = $('#region'); R.querySelector('b').textContent = name; R.querySelector('small').textContent = sub; R.classList.add('show'); clearTimeout(R._t); R._t = setTimeout(() => R.classList.remove('show'), 3200); if (!Q.visited[name]) Q.visited[name] = 1; }
+  S.region = name;
+  if (name !== regionName) { regionName = name; const R = $('#region'); R.querySelector('b').textContent = name; R.querySelector('small').textContent = sub; R.classList.add('show'); clearTimeout(R._t); R._t = setTimeout(() => R.classList.remove('show'), 3200); if (!Q.visited[name]) { Q.visited[name] = 1; if (S.gameOn) audio.sfx('discover'); } }
 }
 let promptTarget = null;
 function updateInteract() {
@@ -108,6 +111,11 @@ function updateInteract() {
   }
 }
 function updatePickups(dt) { for (const p of pickups) if (p.taken) { p.t -= dt; if (p.t <= 0) { p.taken = false; setPickupVisible(p, true); } } }
+
+// settings that outlive a save: music and effect volume, weather effects (stage 4)
+const SETTINGS_KEY = 'tianzhou_echo_settings';
+function saveSettings() { try { localStorage.setItem(SETTINGS_KEY, JSON.stringify({ music: audio.music, fx: audio.fx, wxFx: S.wxFx !== false })); } catch (_) {} }
+try { const o = JSON.parse(localStorage.getItem(SETTINGS_KEY) || 'null'); if (o) { if (typeof o.music === 'number') audio.setMusic(clamp(o.music, 0, 1)); if (typeof o.fx === 'number') audio.setFx(clamp(o.fx, 0, 1)); if (o.wxFx === false) S.wxFx = false; } } catch (_) {}
 
 // menus
 let menuTab = 'inv';
@@ -136,8 +144,13 @@ function renderMenu() {
     }));
     B.querySelectorAll('#af .item').forEach((b) => (b.onclick = () => { P.arrowFuse = b.dataset.a || null; audio.sfx('tick'); renderMenu(); }));
   } else if (menuTab === 'map') {
-    B.innerHTML = '<canvas id="mapc" width="720" height="720"></canvas><div style="margin-top:8px;opacity:.7;font-size:14px">◇ 未完成的试炼　◆ 已完成　▲ 风塔 / 遗迹　⚑ 营寨　● 地裂　◎ 人物　✸ 首领　🔥 篝火　★ 当前目标</div>';
+    B.innerHTML = `<div class="maptools">${PIN_COL.map((c, i) => `<button class="pc ${pinCol === i ? 'on' : ''}" data-pc="${i}" style="color:${c}" aria-label="标记颜色 ${i + 1}">●</button>`).join('')}<span>点地图放标记，点标记移除（${Q.pins.length}/${PIN_MAX}）</span><button class="btn" id="mzoom">${mapZoom > 1 ? '全图' : '放大'}</button>${Q.pins.length ? '<button class="btn" id="mclr">清除标记</button>' : ''}</div>
+    <canvas id="mapc" width="720" height="720"></canvas><div class="wxline">${fn.wxInfo?.() || ''}</div><div style="margin-top:6px;opacity:.7;font-size:14px">◇ 未完成的试炼　◆ 已完成　▲ 风塔 / 遗迹　⚑ 营寨　● 地裂　◎ 人物　✸ 首领　🔥 篝火　★ 当前目标　<span style="color:${PIN_COL[pinCol]}">●</span> 你的标记</div>`;
     drawMap($('#mapc'));
+    B.querySelectorAll('[data-pc]').forEach((b) => (b.onclick = () => { pinCol = +b.dataset.pc; audio.sfx('tick'); renderMenu(); }));
+    $('#mzoom').onclick = () => { mapZoom = mapZoom > 1 ? 1 : 3; audio.sfx('tick'); renderMenu(); };
+    if ($('#mclr')) $('#mclr').onclick = () => { Q.pins.length = 0; audio.sfx('tick'); renderMenu(); };
+    $('#mapc').onclick = (e) => { const r = e.target.getBoundingClientRect(); mapTap((e.clientX - r.left) / r.width * 720, (e.clientY - r.top) / r.height * 720); };
   } else if (menuTab === 'quest') {
     const n = mainDone();
     B.innerHTML = `<div class="qlist">
@@ -156,6 +169,8 @@ function renderMenu() {
     B.innerHTML = `<h2>暂停</h2><div class="row"><button class="btn" id="mres">继续游戏</button><button class="btn" id="msave">保存游戏</button>${S.inShrine ? `<button class="btn" id="mexit">${S.inShrine.dark ? '回到地面' : '离开试炼'}</button>` : ''}<button class="btn" id="mstuck">回到上一个安全点</button>${isTouch ? '<button class="btn" id="mrot">切换横屏</button>' : ''}<button class="btn" id="mquit">保存并回到标题</button></div>
     <div class="row">视角灵敏度 <input type="range" id="sens" min="0.0008" max="0.006" step="0.0002" value="${cam.sens}"></div>
     <div class="row">音量 <input type="range" id="vol" min="0" max="1" step="0.05" value="${audio.vol}"></div>
+    <div class="row">音乐 <input type="range" id="mvol" min="0" max="1" step="0.05" value="${audio.music}">　音效 <input type="range" id="fvol" min="0" max="1" step="0.05" value="${audio.fx}"></div>
+    <div class="row">天气效果 <button class="btn ${S.wxFx !== false ? 'sel' : ''}" data-wf="1">显示雨雪</button><button class="btn ${S.wxFx === false ? 'sel' : ''}" data-wf="0">只留声音</button></div>
     <div class="row">画质 <button class="btn ${S.quality === 'low' ? 'sel' : ''}" data-q="low">流畅</button><button class="btn ${S.quality === 'high' ? 'sel' : ''}" data-q="high">精美</button></div>
     <h2 style="margin-top:18px;font-size:22px">操作</h2>${$('#keyhelp').innerHTML}${isTouch ? '<p>触屏：左侧拖动移动，摇杆拖出圈外即冲刺；右侧滑动转视角，双击右侧翻滚；右下大键攻击，周围小键为跳跃、能力、弓，靠近可交互物体时出现「交」键；右上 ☰ 展开背包、地图等。</p>' : ''}`;
     $('#mres').onclick = closePanels; $('#msave').onclick = () => { fn.saveGame(); toast('已保存'); };
@@ -164,8 +179,27 @@ function renderMenu() {
     $('#mquit').onclick = () => { fn.saveGame(); try { if (document.fullscreenElement) document.exitFullscreen(); } catch (_) {} location.reload(); }; // title screen offers 继续游戏
     $('#mstuck').onclick = () => { closePanels(); if (S.inShrine) P.pos.copy(S.inShrine.start); else P.pos.copy(P.lastSafe); P.state = 'ground'; P.vel.set(0, 0, 0); };
     $('#sens').oninput = (e) => (cam.sens = +e.target.value); $('#vol').oninput = (e) => audio.setVol(+e.target.value);
+    $('#mvol').oninput = (e) => { audio.setMusic(+e.target.value); saveSettings(); }; $('#fvol').oninput = (e) => { audio.setFx(+e.target.value); saveSettings(); };
+    B.querySelectorAll('[data-wf]').forEach((b) => (b.onclick = () => { S.wxFx = b.dataset.wf === '1'; saveSettings(); renderMenu(); }));
     B.querySelectorAll('[data-q]').forEach((b) => (b.onclick = () => { perf.userSet = true; S.renderScale = 1; fn.setQuality(b.dataset.q); renderMenu(); }));
   }
+}
+// map view and pins (stage 4): zoom 1 shows the whole land, zoom 3 a part centred on the hero
+const PIN_COL = ['#ff5a4a', '#ffb347', '#7ee07e', '#5ab4ff', '#c98bff'];
+let pinCol = 0, mapZoom = 1;
+function mapView() {
+  if (mapZoom <= 1) return { cx: 0, cz: 0, z: 1 };
+  const pp = S.inShrine ? savedOutside : P.pos, h = WH / mapZoom; // keep the view inside the land
+  return { cx: clamp(pp.x, -WH + h, WH - h), cz: clamp(pp.z, -WH + h, WH - h), z: mapZoom };
+}
+// a tap at canvas pixel (cx, cy): remove the pin under it, or put a new one there
+function mapTap(cx, cy) {
+  const v = mapView(), wx = ((cx / 720 - 0.5) / v.z) * WH * 2 + v.cx, wz = ((cy / 720 - 0.5) / v.z) * WH * 2 + v.cz;
+  const near = 14 / 720 * WH * 2 / v.z, i = Q.pins.findIndex((m) => Math.hypot(m.x - wx, m.z - wz) < near);
+  if (i >= 0) Q.pins.splice(i, 1);
+  else if (Q.pins.length >= PIN_MAX) { toast(`最多放 ${PIN_MAX} 个标记`); return; }
+  else Q.pins.push({ x: Math.round(wx), z: Math.round(wz), c: pinCol });
+  audio.sfx('pin'); renderMenu();
 }
 let mapImg = null;
 function drawMap(cv) {
@@ -176,8 +210,9 @@ function drawMap(cv) {
     for (let k = 0; k < NP * NP; k++) { const h = HT[k]; const sh = k % NP > 0 ? clamp(1 + (HT[k] - HT[k - 1]) * 0.08, 0.7, 1.3) : 1; let r = lin(col[k * 3]) * sh, g = lin(col[k * 3 + 1]) * sh, b = lin(col[k * 3 + 2]) * sh; if (h < SEA) { const d = clamp(-h / 20, 0, 1); r = lerp(110, 30, d); g = lerp(190, 100, d); b = lerp(200, 140, d); } id.data.set([r, g, b, 255], k * 4); }
     c.putImageData(id, 0, 0);
   }
-  x.imageSmoothingEnabled = true; x.drawImage(mapImg, 0, 0, SZ, SZ);
-  const tp = (wx, wz) => [(wx + WH) / (WH * 2) * SZ, (wz + WH) / (WH * 2) * SZ];
+  const v = mapView(), tp = (wx, wz) => [((wx - v.cx) / (WH * 2) * v.z + 0.5) * SZ, ((wz - v.cz) / (WH * 2) * v.z + 0.5) * SZ];
+  { const sw = NP / v.z, sx = ((v.cx + WH) / (WH * 2)) * NP - sw / 2, sy = ((v.cz + WH) / (WH * 2)) * NP - sw / 2;
+    x.imageSmoothingEnabled = true; x.fillStyle = '#1e5a78'; x.fillRect(0, 0, SZ, SZ); x.drawImage(mapImg, sx, sy, sw, sw, 0, 0, SZ, SZ); }
   x.font = '600 16px "Noto Sans SC",sans-serif'; x.textAlign = 'center';
   for (const m of markers) {
     const [px, py] = tp(m.x, m.z);
@@ -187,6 +222,7 @@ function drawMap(cv) {
     if (m.type !== 'fire') { x.font = '13px "Noto Sans SC",sans-serif'; x.strokeText(m.label, px, py + 24); x.fillText(m.label, px, py + 24); x.font = '600 16px "Noto Sans SC",sans-serif'; }
   }
   for (const i of islands) { const [px, py] = tp(i.x, i.z); x.strokeStyle = 'rgba(255,255,255,.6)'; x.setLineDash([4, 4]); x.beginPath(); x.arc(px, py, i.r / (WH * 2) * SZ, 0, 7); x.stroke(); x.setLineDash([]); }
+  for (const m of Q.pins) { const [px, py] = tp(m.x, m.z); x.beginPath(); x.arc(px, py, 9, 0, 7); x.fillStyle = PIN_COL[m.c]; x.fill(); x.lineWidth = 3; x.strokeStyle = '#fff'; x.stroke(); x.beginPath(); x.arc(px, py, 3, 0, 7); x.fillStyle = '#fff'; x.fill(); }
   const qt = questTarget(); if (qt) { const [px, py] = tp(qt.x, qt.z); x.fillStyle = '#ffd36b'; x.font = '700 22px sans-serif'; x.strokeText('★', px, py - 10); x.fillText('★', px, py - 10); }
   const pp = S.inShrine ? savedOutside : P.pos; const [px, py] = tp(pp.x, pp.z);
   x.save(); x.translate(px, py); x.rotate(-P.yaw); x.fillStyle = '#ff5a4a'; x.strokeStyle = '#fff'; x.lineWidth = 2; x.beginPath(); x.moveTo(0, -11); x.lineTo(7, 8); x.lineTo(0, 4); x.lineTo(-7, 8); x.closePath(); x.fill(); x.stroke(); x.restore();

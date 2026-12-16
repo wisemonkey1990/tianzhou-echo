@@ -16,6 +16,7 @@ import { toast } from '../core/hud.js';
 import { emit } from '../core/particles.js';
 import { audio } from '../core/audio.js';
 import { EL, clearElem, conducts, elemActive, fireReach, hitElem, stepElem } from '../sim/elements.js';
+import { grassCatches } from '../sim/weather.js';
 import { SEA, grassAt, terrainH } from './terrain.js';
 import { grassBurns, grassU } from './grass.js';
 import { nearThings, thingCenter, things } from './things.js';
@@ -37,6 +38,9 @@ function iceShell(owner, on, pos, r = 0.7, yOff = 0) {
   s.m.position.set(pos.x, pos.y + yOff, pos.z);
 }
 
+// rain on the hero's surroundings, set by game/weather.js (0 indoors, in trials and under the ground)
+const outdoorRain = () => (S.inShrine ? 0 : S.wet || 0);
+
 // ---------- grass fires ----------
 const grassFires = []; // { x, z, y, r, maxR, t, grow, burnOut, slot, draft }
 const patchT = [0, 0, 0, 0]; // seconds until each burnt patch regrows
@@ -45,7 +49,8 @@ const HEAT_COL = new THREE.Color(0xffc890);
 let draftHint = false;
 function grassBurnable(x, z, y) { return !S.inShrine && grassAt(x, z) > 0.35 && terrainH(x, z) > SEA + 0.8 && (y === undefined || y - terrainH(x, z) < 1.6); }
 function inBurnt(x, z) { for (const b of grassBurns) if (b.z > 0 && Math.hypot(x - b.x, z - b.y) < b.z * 0.8) return true; return false; }
-function igniteGrass(x, z) {
+function igniteGrass(x, z, bolt = false) {
+  if (!grassCatches(outdoorRain(), bolt)) return null; // a downpour keeps grass from catching (stage 4)
   if (!grassBurnable(x, z) || inBurnt(x, z) || grassFires.some((g) => Math.hypot(x - g.x, z - g.z) < g.maxR)) return null;
   let slot = grassBurns.findIndex((b) => b.z === 0);
   if (slot < 0) { slot = patchT.indexOf(Math.min(...patchT)); grassFires.splice(0, grassFires.length, ...grassFires.filter((g) => g.slot !== slot)); }
@@ -95,7 +100,7 @@ function applyElement(p, el, r = 1.2, opts = {}) {
   }
   if (el === EL.WIND) for (const g of grassFires) if (Math.hypot(g.x - p.x, g.z - p.z) < r + g.maxR && g.t < g.grow) g.maxR = Math.min(8.5, g.maxR * 1.35);
   if (fn.elemActors) n += fn.elemActors(p, el, r, opts) || 0;
-  if (el === EL.FIRE && grassBurnable(p.x, p.z, p.y) && igniteGrass(p.x, p.z)) n++;
+  if (el === EL.FIRE && grassBurnable(p.x, p.z, p.y) && igniteGrass(p.x, p.z, !!opts.bolt)) n++;
   return n;
 }
 
@@ -113,6 +118,7 @@ function updateElements(dt) {
   for (const t of things) if (t.el.fire > 0 && !t.gone()) { thingCenter(t, _q); fires.push({ x: _q.x, y: _q.y, z: _q.z, r: t.r + fireReach(t.el, t.mat, t.fanT > 0), thing: t }); }
   for (let i = grassFires.length - 1; i >= 0; i--) {
     const g = grassFires[i]; g.t += dt;
+    if (g.t < g.grow && !grassCatches(outdoorRain())) g.maxR = Math.max(g.r, g.maxR - dt * 1.5); // rain holds a spreading fire back
     if (g.t < g.grow) { g.r = Math.min(g.maxR, 0.4 + (g.maxR - 0.4) * (g.t / g.grow)); grassBurns[g.slot].set(g.x, g.z, g.r, 0); }
     if (g.t > g.grow + g.burnOut) { grassFires.splice(i, 1); continue; }
     fires.push({ x: g.x, y: g.y, z: g.z, r: g.r, grass: g });
@@ -134,7 +140,7 @@ function updateElements(dt) {
     for (const f of fires) { if (f.thing === t) continue; const dx = f.x - _p.x, dz = f.z - _p.z, rr = f.r + t.r * 0.5; if (dx * dx + dz * dz < rr * rr && Math.abs(f.y - _p.y) < rr + 0.8) { nearFire = true; break; } }
     if (!nearFire && !elemActive(t.el)) continue;
     const inWater = _p.y < SEA - 0.2 && terrainH(_p.x, _p.z) < SEA;
-    for (const ev of stepElem(t.el, t.mat, dt, { nearFire, inWater })) onEvent(t, ev);
+    for (const ev of stepElem(t.el, t.mat, dt, { nearFire, inWater, rain: outdoorRain() })) onEvent(t, ev);
     if (t.gone() || t.removed) continue;
     if (t.fanT > 0) t.fanT -= dt;
     iceShell(t, t.el.frozen > 0, t.pos, t.r, t.yOff);

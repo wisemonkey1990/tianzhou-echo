@@ -61,6 +61,7 @@ try {
   for (let i = 0; i < 30 && !(await page.$eval('#story', (e) => e.classList.contains('hide'))); i++) { await page.mouse.click(640, 360); await page.waitForTimeout(300); }
   await page.waitForTimeout(1500);
   check('HUD visible after story', await page.$eval('#hud', (e) => !e.classList.contains('hide')));
+  await page.evaluate(() => window.__game.wx?.force('clear')); // calm skies for the checks below; stage 4 tests the weather itself
 
   const r = await page.evaluate(async () => {
     const g = window.__game, wait = (ms) => new Promise((r) => setTimeout(r, ms)), out = {};
@@ -320,6 +321,61 @@ try {
     return out;
   });
   for (const [k, name] of [['lazy', 'the new people are not built at the start'], ['yanBuilt', '砚秋 is built nearby'], ['arc1', 'the arc starts'], ['arc2', 'three roots move the arc and 砾 joins'], ['li', '砾 follows the hero'], ['liHits', '砾 throws stones at a foe'], ['liSkill', '砾 charges on G'], ['abyss', '渊瞳 wakes in its hall with its bar'], ['abyssArmour', '渊瞳 shrugs off body hits'], ['eyeStun', 'an arrow in the open eye drops it'], ['stunHit', 'blows land in full while it is down'], ['abyssDown', 'beating it moves the arc'], ['abyssStays', 'it stays down'], ['arcDone', 'the arc ends with its rewards'], ['bounty1', 'the bounty starts'], ['bounty2', 'two camps wake 岩冠巨像'], ['colossus', '岩冠巨像 wakes in its valley'], ['armour', 'its armour holds'], ['kneel', 'an arrow in the crown makes it kneel'], ['kneelHit', 'blows land in full while it kneels'], ['colossusDown', 'beating it moves the bounty'], ['bountyDone', 'the bounty pays out'], ['bell1', 'the bell quest starts'], ['shards', 'three bell shards picked up on the islands'], ['ling', '翎 joins'], ['gust', '翎 raises a wind column on G'], ['log', 'the quest tab lists the side quests'], ['swap', 'companions swap from the quest tab'], ['gustGone', 'the wind column goes again'], ['saved', 'stage 3 progress survives save and load']]) check('stage 3: ' + name, !!st3[k], JSON.stringify(st3));
+
+  // stage 4: weather (rain, storm, snow), lightning, music pieces, the clock, map pins and settings
+  const st4 = await page.evaluate(async () => {
+    const g = window.__game, P = g.P, Q = g.Q, X = g.wx, out = {};
+    if (g.world2.inShrine()) g.exitShrine();
+    document.querySelector('#menu').classList.add('hide');
+    P.pos.set(-40, g.terrainH(-40, 150) + 0.2, 150); P.vel.set(0, 0, 0); P.state = 'ground'; P.hp = P.maxHp; g.dayNight.t = 0.4;
+    const step = (n = 8, dt = 0.25) => { X.audio.combat = false; X.audio.mood = null; for (let i = 0; i < n; i++) X.update(dt); };
+    step(4); out.clock = /\d\d:\d\d/.test(document.querySelector('#wxclock').textContent);
+    // rain: the streaks show, the sky closes in, dry grass will not catch
+    X.force('rain'); step();
+    const m = X.mesh(); out.rain = !!m.rain && m.rain.visible && X.cur.rain > 0.5 && X.sky().cover.value > 0.7;
+    out.rainHud = document.querySelector('#wxclock').textContent.includes('雨');
+    const spots = []; for (let i = 0; i < 40; i++) { const a = i * 2.4, r = 8 + i; spots.push([P.pos.x + Math.cos(a) * r, P.pos.z + Math.sin(a) * r]); }
+    out.noCatch = spots.every(([x, z]) => !g.igniteGrass(x, z));
+    out.rainPiece = X.piece() === 'rain';
+    // settings: weather effects off hides the streaks, on brings them back
+    g.openMenu('sys'); document.querySelector('[data-wf="0"]').click(); step(1); out.fxOff = !X.mesh().rain.visible;
+    document.querySelector('#menu [data-wf="1"]').click(); step(1); out.fxOn = X.mesh().rain.visible;
+    out.sliders = !!document.querySelector('#mvol') && !!document.querySelector('#fvol');
+    document.querySelector('#menu').classList.add('hide');
+    // clear again: grass catches somewhere nearby
+    X.force('clear'); step(12); out.clear = !X.mesh().rain.visible && X.cur.rain < 0.05;
+    out.catches = spots.some(([x, z]) => !!g.igniteGrass(x, z));
+    // storm: lightning hurts a foe and the hero where it lands
+    X.force('storm'); step(); out.storm = X.piece() === 'storm' && X.sky().grey.value > 0.3;
+    const foe = g.enemies.find((e) => e.type === 'mist' && !e.shrine && !e.squad && !e.d.boss);
+    foe.alive = true; foe.m.visible = true; foe.hp = foe.maxHp; foe.pos.set(P.pos.x + 30, g.terrainH(P.pos.x + 30, P.pos.z) + 0.5, P.pos.z);
+    X.strike(P.pos.x + 30, P.pos.z); out.boltFoe = foe.hp < foe.maxHp || !foe.alive;
+    out.boltMesh = !!X.mesh().bolt?.visible && X.sky().flash.value >= 0;
+    const hp = P.hp; P.hurtT = 0; X.strike(P.pos.x + 1, P.pos.z); out.boltHero = P.hp < hp; P.hp = P.maxHp;
+    step(4); out.boltGone = !X.mesh().bolt.visible;
+    // snow falls as flakes, not streaks
+    X.force('snow'); step(); out.snow = !!X.mesh().flakes?.visible && !X.mesh().rain.visible;
+    X.force(null); step(12);
+    // map: a tap puts a pin, the zoom shows a part, a second tap removes it, the forecast is under the map
+    Q.pins.length = 0; g.openMenu('map');
+    const tap = (fx, fy) => { const c = document.querySelector('#mapc'), r = c.getBoundingClientRect(); c.dispatchEvent(new MouseEvent('click', { bubbles: true, clientX: r.left + r.width * fx, clientY: r.top + r.height * fy })); };
+    out.forecast = document.querySelector('.wxline').textContent.includes('分钟后');
+    document.querySelector('[data-pc="3"]').click(); tap(0.3, 0.6); out.pin = Q.pins.length === 1 && Q.pins[0].c === 3;
+    tap(0.3, 0.6); out.unpin = Q.pins.length === 0;
+    document.querySelector('#mzoom').click(); out.zoom = document.querySelector('#mzoom').textContent === '全图';
+    tap(0.5, 0.5); const pz = Q.pins[0]; out.zoomPin = Q.pins.length === 1 && Math.hypot(pz.x - P.pos.x, pz.z - P.pos.z) < 40; // the zoomed map is centred on the hero
+    document.querySelector('#mzoom').click();
+    Q.pins[0].x = Math.round(P.pos.x - Math.sin(g.cam.yaw) * 60); Q.pins[0].z = Math.round(P.pos.z - Math.cos(g.cam.yaw) * 60); // straight ahead on the compass
+    document.querySelector('#menu').classList.add('hide');
+    await new Promise((r) => setTimeout(r, 400));
+    out.compass = [...document.querySelectorAll('#compass span')].some((sp) => sp.textContent === '●' && sp.style.color);
+    // pins and the weather clock survive a save
+    const wx = JSON.stringify(Q.wx); g.save.saveGame(); Q.pins.length = 0; g.save.loadGame();
+    out.saved = Q.pins.length === 1 && Q.pins[0].c === 3 && JSON.stringify(Q.wx) === wx;
+    Q.pins.length = 0; X.force('clear');
+    return out;
+  });
+  for (const [k, name] of [['clock', 'the HUD shows the time'], ['rain', 'rain falls and the sky closes in'], ['rainHud', 'the HUD names the weather'], ['noCatch', 'dry grass will not catch in rain'], ['rainPiece', 'the music turns to the rain piece'], ['fxOff', 'weather effects can be turned off'], ['fxOn', '…and on again'], ['sliders', 'music and effects volume sliders'], ['clear', 'the rain stops'], ['catches', 'grass catches again once it is dry'], ['storm', 'a storm darkens the sky and changes the music'], ['boltFoe', 'lightning hurts a foe where it lands'], ['boltMesh', 'the bolt shows'], ['boltHero', 'lightning hurts the hero next to it'], ['boltGone', 'the bolt goes again'], ['snow', 'snow falls as flakes'], ['forecast', 'the map shows the forecast'], ['pin', 'a tap on the map puts a pin'], ['unpin', 'a tap on a pin removes it'], ['zoom', 'the map zooms in'], ['zoomPin', 'the zoomed map is centred on the hero'], ['compass', 'pins show on the compass'], ['saved', 'pins and the weather clock survive save and load']]) check('stage 4: ' + name, !!st4[k], JSON.stringify(st4));
 
   // save format v2: an old v1 save loads, is rewritten as v2, and the v1 copy stays as a backup
   const sv = await page.evaluate(() => {
