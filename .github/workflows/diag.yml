@@ -9,24 +9,22 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        variant: [head, no-terrain, no-skinned, no-veg]
+        variant: [head, no-terrain, no-skinned]
     steps:
       - uses: actions/checkout@v4
         with: { fetch-depth: 0 }
       - uses: actions/setup-node@v4
         with: { node-version: 22 }
       - run: |
+          cp tests/diag-desktop.mjs /tmp/diag.mjs
           case "${{ matrix.variant }}" in
             no-terrain) git checkout origin/main -- src/world/terrain.js ;;
             no-skinned) git checkout origin/main -- src/render/skinned.js ;;
-            no-veg) git checkout origin/main -- src/world/vegetation.js ;;
           esac
-          git status --short
           npm ci && npm run build
-          git worktree add /tmp/base origin/main && (cd /tmp/base && npm ci && npm run build)
+          git worktree add /tmp/base origin/main && (cd /tmp/base && npm ci && npm run build && cp /tmp/diag.mjs tests/)
       - run: |
           for i in 1 2; do
-            (cd /tmp/base && timeout 600 node tests/perf.mjs --dist --swiftshader > /tmp/base$i.json) || echo base $i failed
-            timeout 600 node tests/perf.mjs --dist --swiftshader > /tmp/head$i.json || echo head $i failed
+            (cd /tmp/base && timeout 400 node tests/diag-desktop.mjs) | sed 's/^/BASE /' || echo base $i failed
+            timeout 400 node tests/diag-desktop.mjs | sed 's/^/HEAD /' || echo head $i failed
           done
-          for f in base1 head1 base2 head2; do echo "### $f"; node -e "const r=JSON.parse(require('fs').readFileSync('/tmp/$f.json','utf8'));console.log(JSON.stringify({cpu:r.frameCpuMs,fps:r.fps,sim:r.simMs,calls:r.callsTotal,draws:r.drawsPer2Frames,gl:r.glCallsPerFrame,top:r.callsTop.slice(0,6)}))" || true; done
