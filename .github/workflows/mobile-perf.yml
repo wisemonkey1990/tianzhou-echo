@@ -1,11 +1,9 @@
 # Phone performance: plays the production build as a Pixel 7 (landscape, touch, CPU slowed 4×,
 # software GL) and reports frame time, draw calls, triangles, texture memory and download size.
-# On a pull request, or a push to a perf/ branch, it measures main the same way for comparison.
+# It measures the pull request's base branch the same way for comparison.
 name: Mobile perf
 on:
   pull_request:
-  push:
-    branches: ['perf/**']
   workflow_dispatch:
 jobs:
   mobile-perf:
