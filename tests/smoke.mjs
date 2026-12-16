@@ -367,8 +367,11 @@ try {
     document.querySelector('#mzoom').click();
     Q.pins[0].x = Math.round(P.pos.x - Math.sin(g.cam.yaw) * 60); Q.pins[0].z = Math.round(P.pos.z - Math.cos(g.cam.yaw) * 60); // straight ahead on the compass
     document.querySelector('#menu').classList.add('hide');
-    await new Promise((r) => setTimeout(r, 400));
-    out.compass = [...document.querySelectorAll('#compass span')].some((sp) => sp.textContent === '●' && sp.style.color);
+    // the HUD redraws every 0.1 s of game time, which can take many slow frames in CI, so wait for it
+    const pinShown = () => [...document.querySelectorAll('#compass span')].some((sp) => sp.textContent === '●' && sp.style.color);
+    for (let i = 0; i < 40 && !pinShown(); i++) await new Promise((r) => setTimeout(r, 150));
+    out.compass = pinShown();
+    if (!out.compass) out.compassHtml = document.querySelector('#compass').innerHTML.slice(0, 300) + ` yaw=${g.cam.yaw} pin=${JSON.stringify(Q.pins[0])} hero=${P.pos.x.toFixed(1)},${P.pos.z.toFixed(1)}`;
     // pins and the weather clock survive a save
     const wx = JSON.stringify(Q.wx); g.save.saveGame(); Q.pins.length = 0; g.save.loadGame();
     out.saved = Q.pins.length === 1 && Q.pins[0].c === 3 && JSON.stringify(Q.wx) === wx;
