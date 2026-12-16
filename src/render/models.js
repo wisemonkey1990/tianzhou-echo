@@ -387,14 +387,18 @@ export function bake(root, keep = []) {
     for (const c of g.children.slice()) {
       if (!c.isMesh || c.isInstancedMesh || c.userData.isOutline || c.name || keep.includes(c.material) || c.children.some((x) => !x.userData.isOutline)) continue;
       const m = c.material; let kind = null;
-      if (m.isMeshToonMaterial && !m.vertexColors && !m.transparent && !(m.emissive && m.emissive.getHex())) kind = 't' + m.side;
-      else if (m.isMeshBasicMaterial && !m.vertexColors && !m.transparent && !m.wireframe) kind = 'b';
+      const vc = m.vertexColors ? c.geometry.attributes.color : null;
+      // vertex-coloured meshes: only small ones (rocks, props); big ones would balloon when de-indexed
+      if (m.vertexColors && (!vc || (c.geometry.index ? c.geometry.index.count : vc.count) > 3000)) continue;
+      if (m.isMeshToonMaterial && !m.transparent && !(m.emissive && m.emissive.getHex())) kind = 't' + m.side;
+      else if (m.isMeshBasicMaterial && !m.transparent && !m.wireframe) kind = 'b';
       if (!kind) continue;
       c.updateMatrix();
       let geo = (c.geometry.index ? c.geometry.toNonIndexed() : c.geometry.clone()); geo.applyMatrix4(c.matrix);
+      const vcol = vc ? geo.attributes.color : null; // vertex colours survive toNonIndexed/clone
       for (const k of Object.keys(geo.attributes)) if (k !== 'position' && k !== 'normal') geo.deleteAttribute(k);
       const n = geo.attributes.position.count, col = new Float32Array(n * 3);
-      for (let i = 0; i < n; i++) { col[i * 3] = m.color.r; col[i * 3 + 1] = m.color.g; col[i * 3 + 2] = m.color.b; }
+      for (let i = 0; i < n; i++) { const f = vcol ? [vcol.getX(i), vcol.getY(i), vcol.getZ(i)] : [1, 1, 1]; col[i * 3] = m.color.r * f[0]; col[i * 3 + 1] = m.color.g * f[1]; col[i * 3 + 2] = m.color.b * f[2]; }
       geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
       (buckets[kind] ||= { geos: [], ol: {} }).geos.push(geo);
       const o = c.children.find((x) => x.userData.isOutline);

@@ -75,12 +75,15 @@ export function buildKitHouse({ nx = 3, nz = 3, style = 'plaster', door = 'front
   addPiece(b, 'Roof_Front_Brick' + gw, 0, H, -D / 2, 0, tints, W / gw); addPiece(b, 'Roof_Front_Brick' + gw, 0, H, D / 2, Math.PI, tints, W / gw);
   if (chimney) addPiece(b, 'Prop_Chimney', W / 2 - 1.2, H + 0.4, D / 2 - 1.5, 0, tints);
   if (vines) addPiece(b, 'Prop_Vine4', -W / 2 + 0.6, 0.2, -D / 2 - 0.35, 0, tints);
-  const group = new THREE.Group();
+  const group = new THREE.Group(); const olGeos = [];
   for (const { mat, geos } of Object.values(b)) {
     const g = mergeGeometries(geos, false); g.computeBoundingSphere();
     const m = new THREE.Mesh(g, mat); m.castShadow = true; m.receiveShadow = true; group.add(m);
-    if (!mat.alphaTest) { const o = new THREE.Mesh(g, outlineMat); o.userData.isOutline = true; group.add(o); }
+    if (!mat.alphaTest) olGeos.push(g);
   }
+  // all pieces share the outline material, so the whole shell gets one outline mesh instead of one per material
+  if (olGeos.length) { const og = mergeGeometries(olGeos.map((g) => { const c = new THREE.BufferGeometry(); c.setAttribute('position', g.attributes.position); c.setAttribute('normal', g.attributes.normal); return c; }), false); og.computeBoundingSphere();
+    const o = new THREE.Mesh(og, outlineMat); o.userData.isOutline = true; group.add(o); }
   const rb = new THREE.Box3().setFromObject(roof);
   // the door is its own hinged mesh so it can swing open
   const doorG = new THREE.Group(); doorG.position.set(doorX - 0.55, 0, -D / 2 - 0.02); group.add(doorG);
