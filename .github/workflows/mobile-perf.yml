@@ -1,0 +1,44 @@
+# Phone performance: plays the production build as a Pixel 7 (landscape, touch, CPU slowed 4×,
+# software GL) and reports frame time, draw calls, triangles, texture memory and download size.
+# On a pull request, or a push to a perf/ branch, it measures main the same way for comparison.
+name: Mobile perf
+on:
+  pull_request:
+  push:
+    branches: ['perf/**']
+  workflow_dispatch:
+jobs:
+  mobile-perf:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: Build this commit and main
+        run: |
+          npm ci && npm run build
+          BASE="origin/${{ github.base_ref || 'main' }}"
+          git worktree add /tmp/base "$BASE"
+          (cd /tmp/base && npm ci && npm run build)
+      # interleaved, so machine noise hits both sides alike; the script is this commit's, run in each tree
+      - name: Measure
+        run: |
+          S=$PWD/tests/mobile-perf.mjs
+          for i in 1 2 3; do
+            (cd /tmp/base && node $S --dist > /tmp/base$i.json)
+            node $S --dist > /tmp/head$i.json
+          done
+          (cd /tmp/base && node $S --profile --cpu=1 > /tmp/base-profile.json) || true
+          node $S --profile --cpu=1 > /tmp/head-profile.json || true
+      - name: Report
+        run: |
+          node tests/mobile-perf-report.mjs /tmp/head1.json,/tmp/head2.json,/tmp/head3.json /tmp/base1.json,/tmp/base2.json,/tmp/base3.json | tee -a "$GITHUB_STEP_SUMMARY"
+          for f in base1 head1 base-profile head-profile; do echo "### $f"; cat /tmp/$f.json; done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mobile-perf
+          path: /tmp/*.json
