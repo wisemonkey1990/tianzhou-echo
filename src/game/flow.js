@@ -11,7 +11,7 @@ import { cam } from '../player/camera.js';
 import { boss } from '../combat/boss.js';
 import { say } from './npc.js';
 import { openMenu } from '../ui/ui.js';
-import { SAVE_KEY, hasSave, loadGame } from './save.js';
+import { clearSave, hasSave, loadGame } from './save.js';
 
 // ---------- flow: title, story, death ----------
 Object.assign(fn, { story, onAnyKey, die }); // called from earlier modules
@@ -54,7 +54,7 @@ function startGame(fresh) {
   if (isTouch && innerWidth < innerHeight) goLandscape();
   $('#title').classList.add('hide');
   const go = () => { S.gameOn = true; $('#hud').classList.remove('hide'); cam.yaw = P.yaw; cam.cur.copy(P.pos).add(new THREE.Vector3(0, 4, 8)); toast(isTouch ? '左侧拖动移动（拖出圈外冲刺）· 右侧滑动看四周 · 双击右侧翻滚' : '点击画面锁定鼠标 · WASD 移动'); if (Q.main === 0) setTimeout(() => say([{ n: '萤', t: '咕——你醒啦！我是萤。墨衡爷爷在钟楼下等你，我们去找他吧。' }]), 900); };
-  if (fresh) { try { localStorage.removeItem(SAVE_KEY); } catch (_) {} story([
+  if (fresh) { clearSave(); story([
     '很久以前，先民以「天轴」贯通天地。\n浮岛因之悬于云端，风与光在苍垣大地上流转。',
     '直到那一夜——天轴崩裂，碎片坠向四方。\n裂隙中涌出灰紫色的「雾蚀」，草木枯萎，野兽化作游荡的雾傀。',
     '你是晨钟村的守钟学徒「岚」。\n在钟声停止的第七天，你从昏迷中醒来。\n左臂上缠着一只陌生的手甲，正微微发着光。',

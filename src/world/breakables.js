@@ -8,6 +8,7 @@ import { toast } from '../core/hud.js';
 import { emit } from '../core/particles.js';
 import { audio } from '../core/audio.js';
 import { addCol, groundAt, nearCols, remCol } from './colliders.js';
+import { addThing, removeThing } from './things.js';
 
 // ---------- breakables: clay pots, barrels (and crates, see props) ----------
 Object.assign(fn, { addPot, addBarrel }); // called from earlier modules
@@ -26,7 +27,9 @@ function addPot(x, y, z, big = true, col) {
   g.position.set(x, y, z); g.rotation.y = x * 3.1; scene.add(g);
   const r = big ? 0.28 : 0.22, h = big ? 0.62 : 0.4;
   const b = { kind: 'pot', g, pos: g.position, r, h, hp: 1, col: addCol({ t: 'cyl', x, z, r, y0: y, y1: y + h, climb: false, noCam: true }), color: c };
-  breakables.push(b); return b;
+  breakables.push(b);
+  b.thing = addThing({ kind: 'pot', mat: 'clay', obj: g, pos: g.position, yOff: h / 2, r: r + 0.05, col: b.col, gone: () => !!b.broken, destroy: () => breakObj(b, null) });
+  return b;
 }
 function addBarrel(x, y, z) {
   const g = new THREE.Group();
@@ -35,7 +38,9 @@ function addBarrel(x, y, z) {
   for (const yy of [0.12, 0.45, 0.78]) { const hoop = mesh(new THREE.TorusGeometry(yy === 0.45 ? 0.385 : 0.345, 0.02, 6, 24), toon(0x4a4a50), false); hoop.rotation.x = Math.PI / 2; hoop.position.y = yy; g.add(hoop); }
   g.position.set(x, y, z); scene.add(g);
   const b = { kind: 'barrel', g, pos: g.position, r: 0.38, h: 0.9, hp: 2, col: addCol({ t: 'cyl', x, z, r: 0.38, y0: y, y1: y + 0.9, climb: true }), color: 0x8a5a36 };
-  breakables.push(b); return b;
+  breakables.push(b);
+  b.thing = addThing({ kind: 'barrel', mat: 'wood', obj: g, pos: g.position, yOff: 0.45, r: 0.42, col: b.col, gone: () => !!b.broken, destroy: () => breakObj(b, null) });
+  return b;
 }
 function breakObj(b, from) {
   if (b.broken) return; b.broken = true; scene.remove(b.g); if (b.col) remCol(b.col);
@@ -86,6 +91,8 @@ function updateBreakables(dt) {
   if (P.state === 'roll') hitBreakables(P.pos.clone().setY(P.pos.y + 0.4), 0.6, null, 1, P.pos);
 }
 function breakCrate(c) {
+  if (c.broken) return;
+  if (c.thing) removeThing(c.thing);
   c.broken = true; scene.remove(c.mesh); remCol(c.col); S.phys.remove(c);
   breakObj({ kind: 'crate', g: new THREE.Group(), pos: c.mesh.position.clone().setY(c.mesh.position.y - 0.5), r: 0.6, h: 1, color: 0xa07a4a }, P.pos);
   S.crates.splice(S.crates.indexOf(c), 1);

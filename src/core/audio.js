@@ -70,6 +70,10 @@ const audio = (() => {
       case 'splinter': noise(t, 0.3, 0.3, 900, 'lowpass'); tone(110, t, 0.15, 'square', 0.05, S); break;
       case 'bow': noise(t, 0.12, 0.3, 1600); tone(300, t, 0.1, 'triangle', 0.08, S); break;
       case 'thunk': noise(t, 0.06, 0.3, 400); break;
+      case 'ignite': noise(t, 0.8, 0.32, 700, 'lowpass'); noise(t + 0.05, 0.4, 0.12, 2200); break;
+      case 'freeze': tone(1600, t, 0.5, 'sine', 0.05, S); tone(2400, t + 0.06, 0.4, 'sine', 0.03, S); noise(t, 0.3, 0.2, 4200); break;
+      case 'zap': tone(180, t, 0.3, 'sawtooth', 0.07, S); noise(t, 0.25, 0.3, 3200); break;
+      case 'steam': noise(t, 0.6, 0.22, 2800); break;
       case 'zip': tone(600, t, 0.3, 'sawtooth', 0.04, S).frequency.exponentialRampToValueAtTime(1800, t + 0.3); break;
       case 'build': [523, 659, 784].forEach((f, i) => tone(f, t + i * 0.05, 0.4, 'triangle', 0.07, S)); break;
       case 'wind': noise(t, 1.2, 0.3, 500); tone(880, t, 1, 'sine', 0.04, S); break;
