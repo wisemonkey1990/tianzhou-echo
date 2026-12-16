@@ -33,9 +33,10 @@ jobs:
           npm run build
           git worktree add /tmp/base "origin/${{ github.base_ref }}"
           (cd /tmp/base && npm ci && npm run build)
-      # interleaved runs so machine noise hits both sides alike
+      # interleaved runs so machine noise hits both sides alike; both sides are measured with this PR's script
       - name: Measure
         run: |
+          cp tests/perf.mjs /tmp/base/tests/perf.mjs
           for i in 1 2; do
             (cd /tmp/base && node tests/perf.mjs --dist --swiftshader > /tmp/base$i.json)
             node tests/perf.mjs --dist --swiftshader > /tmp/head$i.json

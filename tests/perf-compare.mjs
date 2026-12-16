@@ -38,6 +38,7 @@ for (const [n, a, b, lim] of rows) {
 // what changed, so a regression can be traced without re-running anything
 const diff = (x = {}, y = {}) => [...new Set([...Object.keys(x), ...Object.keys(y)])].filter((k) => (x[k] || 0) !== (y[k] || 0)).map((k) => `${k}: ${x[k] || 0} → ${y[k] || 0}`);
 const pd = diff(A.programsByName, B.programsByName); if (pd.length) console.log('\nshader programs by name:\n- ' + pd.join('\n- '));
+const od = diff(A.programsByOwner, B.programsByOwner); if (od.length && A.programsByOwner && B.programsByOwner) console.log('\nshader programs by owner:\n- ' + od.join('\n- '));
 const cd = diff(Object.fromEntries(A.callsTop || []), Object.fromEntries(B.callsTop || [])); if (cd.length) console.log('\ndraw calls by object (top 25):\n- ' + cd.join('\n- '));
 console.log(fail ? `\n${fail} regression(s) over the limit` : '\nno regression over the limits');
 process.exit(fail ? 1 : 0);

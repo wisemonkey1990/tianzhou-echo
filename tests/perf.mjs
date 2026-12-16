@@ -27,6 +27,11 @@ const r = await page.evaluate(async () => {
   // programs
   const progs = {}; for (const p of R.info.programs) progs[p.name] = (progs[p.name] || 0) + 1;
   out.programs = R.info.programs.length; out.programsByName = progs;
+  // programs by the material that uses them (type and the nearest named object), so a new program can be traced
+  { const owner = new Map();
+    scene.traverse((o) => { for (const m of [].concat(o.material || [])) { const ps = R.properties.get(m).programs; if (!ps) continue; let p = o, lab = ''; while (p && !lab) { lab = p.name || ''; p = p.parent; }
+      for (const pr of ps.values()) if (!owner.has(pr)) owner.set(pr, m.type + (lab ? ' ' + lab : '')); } });
+    const by = {}; for (const pr of R.info.programs) { const k = owner.get(pr) || 'not in the scene (post, effects)'; by[k] = (by[k] || 0) + 1; } out.programsByOwner = by; }
   if (window.__dumpKeys) { const ks = R.info.programs.map((p) => p.cacheKey); const parts = ks.map((k) => k.split(',')); const n = Math.max(...parts.map((p) => p.length));
     const varying = []; for (let i = 0; i < n; i++) { const vals = new Set(parts.map((p) => p[i])); if (vals.size > 1) varying.push([i, vals.size, [...vals].slice(0, 6).map((v) => String(v).slice(0, 40))]); }
     out.keyFields = n; out.varying = varying; out.heads = Object.entries(ks.reduce((m, k) => { const h = k.split(',')[0].slice(0, 30); m[h] = (m[h] || 0) + 1; return m; }, {})); }
