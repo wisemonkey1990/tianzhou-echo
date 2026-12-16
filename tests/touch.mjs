@@ -17,17 +17,23 @@ const check = (name, ok, extra = '') => { console.log(`${ok ? '✓' : '✗'} ${n
 async function open(ctxOpts) {
   const ctx = await browser.newContext(ctxOpts), page = await ctx.newPage(), errors = [];
   page.on('pageerror', (e) => errors.push(e.message));
+  // the frame loop catches update errors and logs them (so the screen keeps drawing); count those too
+  page.on('console', (m) => { if (m.type() === 'error' && !m.text().startsWith('Failed to load resource')) errors.push('console: ' + m.text()); });
   await page.goto(url);
   await page.waitForFunction(() => document.querySelector('#loading')?.textContent === '世界已生成', null, { timeout: 240000 });
   const vp = page.viewportSize();
   const tapOrClick = (x, y) => (ctxOpts.isMobile ? page.touchscreen.tap(x, y) : page.mouse.click(x, y));
   await (ctxOpts.isMobile ? page.tap('#bnew') : page.click('#bnew'));
   for (let i = 0; i < 40 && !(await page.$eval('#story', (e) => e.classList.contains('hide'))); i++) { await tapOrClick(vp.width / 2, vp.height / 2); await page.waitForTimeout(300); }
-  await page.evaluate(async () => { const g = window.__game; while (g.dlg.open) { g.dlg.q = []; document.querySelector('#dialog').click(); await new Promise((r) => setTimeout(r, 50)); } });
+  const closeDlg = () => page.evaluate(async () => { const g = window.__game; for (let i = 0; g.dlg.open && i < 100; i++) { g.dlg.q = []; document.querySelector('#dialog').click(); await new Promise((r) => setTimeout(r, 50)); } });
+  await closeDlg();
+  // warm-up: the first gameplay frames wait for shader compiles (slow on software GL)
+  await page.waitForFunction(() => { const g = window.__game; g._f0 ??= g.renderer.info.render.frame; return g.renderer.info.render.frame - g._f0 >= 3; }, null, { timeout: 60000 });
   // the game is alive when frames keep coming (software GL in CI renders a few frames a second, and none while the first shaders compile) and no error was thrown since the last look
   const alive = async () => { const f = await page.evaluate(async () => { const g = window.__game, f0 = g.renderer.info.render.frame, t0 = performance.now(); while (g.renderer.info.render.frame - f0 < 2 && performance.now() - t0 < 10000) await new Promise((r) => setTimeout(r, 200)); return g.renderer.info.render.frame - f0; }); const e = errors.splice(0); return { ok: f > 0 && !e.length, info: `${f} frames${e.length ? ', error: ' + e[0] : ''}` }; };
   const btn = (label) => page.evaluate((label) => { const b = [...document.querySelectorAll('#tc .tb')].find((x) => x.textContent === label); if (!b) return null; const r = b.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; }, label);
-  const tapBtn = async (label) => { const p = await btn(label); if (!p) throw new Error('no touch button ' + label); await page.touchscreen.tap(p.x, p.y); await page.waitForTimeout(150); };
+  const tapBtn = async (label) => { await closeDlg(); const p = await btn(label); // hint dialogs pop up now and then; a tap would only advance them
+    if (!p) throw new Error('no touch button ' + label); await page.touchscreen.tap(p.x, p.y); await page.waitForTimeout(150); };
   const state = () => page.evaluate(() => ({ touchUI: document.body.classList.contains('touch'), tcShown: !document.querySelector('#tc')?.classList.contains('hide'), locked: !!document.pointerLockElement, yaw: window.__game.cam.yaw, aim: window.__game.P.aim }));
   return { ctx, page, vp, alive, tapBtn, state };
 }
