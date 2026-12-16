@@ -32,7 +32,7 @@ for (const [type, d] of Object.entries(pickupDefs)) {
     const h = terrainH(x, z); if (h < 2 || !d.where(biome(x, z, h))) continue;
     list.push({ x, y: h, z });
   }
-  const im = new THREE.InstancedMesh(d.geo, d.mat, list.length); im.castShadow = true; scene.add(im);
+  const im = new THREE.InstancedMesh(d.geo, d.mat, list.length); im.castShadow = false; scene.add(im); // fruit-sized: no visible shadow
   const m4 = new THREE.Matrix4();
   list.forEach((p, i) => { m4.makeRotationY(rand() * 6); m4.setPosition(p.x, p.y + 0.05, p.z); im.setMatrixAt(i, m4); pickups.push({ type, ...p, im, idx: i, taken: false, t: 0 }); });
 }

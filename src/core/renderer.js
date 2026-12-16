@@ -18,8 +18,10 @@ renderer.setSize(VW(), VH());
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 const scene = new THREE.Scene();
+scene.matrixWorldAutoUpdate = false; // updated once per frame in main.js, not once per render() call
 scene.fog = new THREE.Fog(0xbfd8e8, 120, 900);
 const camera = new THREE.PerspectiveCamera(60, VW() / VH(), 0.1, 2200);
+camera.layers.enable(1); // layer 1: drawn normally but left out of the water reflection (see render/tune.js)
 S.post = null;
 function onResize() { renderer.setSize(VW(), VH()); camera.aspect = VW() / VH(); camera.updateProjectionMatrix(); S.post && S.post.setSize(VW(), VH(), renderer.getPixelRatio()); }
 addEventListener('resize', () => { if (forcedRot && innerWidth > innerHeight) setForcedRot(false); onResize(); });

@@ -27,10 +27,15 @@ function canPlace(x, z) { if (Math.hypot(x, z) > 430) return false; for (const f
   const SWAY = 'float swk=max(p0.y+0.6,0.)*0.05; vec3 ip=vec3(instanceMatrix[3][0],0.,instanceMatrix[3][2]); p0.x+=sin(windT*1.3+ip.x*0.31+ip.z*0.17)*swk; p0.z+=sin(windT*1.05+ip.z*0.27)*swk*0.7;';
   const swayToon = (m) => { const c = m.clone(); c.onBeforeCompile = (sh) => { sh.uniforms.windT = windU; sh.uniforms.leafSun = leafSun; sh.vertexShader = 'uniform float windT;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n{ vec3 p0=transformed; ' + SWAY + ' transformed=p0; }'); sh.vertexShader = 'varying vec3 vLP;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvLP=position;'); sh.fragmentShader = 'uniform vec3 leafSun; varying vec3 vLP;\nfloat lh(vec3 p){return fract(sin(dot(p,vec3(127.1,311.7,74.7)))*43758.5453);} float ln3(vec3 p){vec3 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(mix(lh(i),lh(i+vec3(1,0,0)),f.x),mix(lh(i+vec3(0,1,0)),lh(i+vec3(1,1,0)),f.x),f.y),mix(mix(lh(i+vec3(0,0,1)),lh(i+vec3(1,0,1)),f.x),mix(lh(i+vec3(0,1,1)),lh(i+vec3(1,1,1)),f.x),f.y),f.z);}\n' + sh.fragmentShader.replace('#include <color_fragment>', '#include <color_fragment>\n{ float cl=ln3(vLP*3.2)*.65+ln3(vLP*7.5)*.35; diffuseColor.rgb*=mix(.72,1.16,smoothstep(.25,.75,cl)); diffuseColor.rgb=mix(diffuseColor.rgb,diffuseColor.rgb*vec3(1.08,1.1,.82),smoothstep(.6,.85,cl)*smoothstep(0.,.6,vLP.y)); }').replace('#include <opaque_fragment>', 'vec3 sv=normalize((viewMatrix*vec4(leafSun,0.)).xyz); float bk=pow(max(dot(-normalize(vViewPosition),sv),0.),5.)*step(0.,leafSun.y); outgoingLight+=diffuseColor.rgb*vec3(.55,.7,.25)*bk*.9;\n#include <opaque_fragment>'); }; c.customProgramCacheKey = () => 'sway'; return c; };
   const swayOutline = (w) => { const o = outlineMat.clone(); o.uniforms.w.value = w; o.uniforms.windT = windU; o.vertexShader = 'uniform float windT;\n' + o.vertexShader.replace('vec4 p=vec4(position,1.);', 'vec3 p0=position; ' + SWAY + ' vec4 p=vec4(p0,1.);'); return o; };
-  const mk = (geo, mat, list, f, ol = 0.02, sway = false) => {
+  // A shallow copy of a geometry: same attributes (and GPU buffers), new id. three caches vertex-array
+  // objects per geometry+program, so chunks that share one geometry but have their own instanceMatrix
+  // would rebind every attribute on each draw; giving each chunk its own geometry id avoids that.
+  const shareGeo = (g) => { const c = new THREE.BufferGeometry(); for (const [k, a] of Object.entries(g.attributes)) c.setAttribute(k, a); c.setIndex(g.index); c.boundingBox = g.boundingBox; c.boundingSphere = g.boundingSphere; return c; };
+  const mk = (geo0, mat, list, f, ol = 0.02, sway = false) => {
     if (sway) mat = swayToon(mat);
     const chunks = new Map(); for (const t of list) { const k = Math.floor(t.x / 160) + ',' + Math.floor(t.z / 160); if (!chunks.has(k)) chunks.set(k, []); chunks.get(k).push(t); }
     for (const part of chunks.values()) {
+      const geo = shareGeo(geo0);
       const im = new THREE.InstancedMesh(geo, mat, part.length); im.castShadow = true; im.receiveShadow = true;
       part.forEach((t, i) => { f(t, pv, e, sv, cc); q.setFromEuler(e); m4.compose(pv, q, sv); im.setMatrixAt(i, m4); im.setColorAt(i, cc); });
       im.computeBoundingSphere(); scene.add(im);
