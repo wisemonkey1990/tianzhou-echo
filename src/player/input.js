@@ -41,6 +41,7 @@ const act = {
   roll: () => tap('KeyC') || pbt(13),
   abilHeld: () => down('KeyQ') || pb(5), abilCycle: () => pbt(4),
   arrowCycle: () => tap('KeyX') || pbt(12),
+  comp: () => tap('KeyG') || pbt(14), // companion skill (stage 3)
 };
 
 export { pad, down, act, tap, pbt, keys, pressed, pollPad };

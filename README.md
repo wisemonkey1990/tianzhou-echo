@@ -6,7 +6,8 @@ An original open-world adventure game that runs in the browser, built with Three
 - An open world you can explore by climbing, gliding, swimming and rolling, with abilities you unlock (织光手甲).
 - Trial shrines, enemies, a bow, a village with houses you can enter, and objects you can break.
 - Elements: fire spreads through wood and dry grass and its heat rises as an updraft you can glide on; ice freezes foes (a hit shatters the ice for double damage); a gust shoves loose crates and fans flames.
-- 13 weapons that wear down and break (the starter blade never does), dropped by foes and found in sky-island chests. Fuse a material onto a blade (雾傀角, 雾晶, 赤焰椒, 霜莲, 金叶草) for damage, toughness or an element, or onto arrows for fire, ice, shock and wind shots.
+- A second chapter (地脉之章) with 砚秋, who studies the earth's veins: wake three 萤根, then beat 渊瞳 in the dark layer (shoot its eye when it opens, strike while it is down). Side quests from 铁弦 (take two camps, then beat 岩冠巨像, whose crown is its weak point) and 鸣姨 (find three bell shards on the sky islands). Two companions follow you and help in fights: 砾 throws stones and charges on G (breaks 星籽 rocks), 翎 slices with wind and raises an updraft on G. Swap them in the quest tab.
+- 15 weapons that wear down and break (the starter blade never does), dropped by foes and found in sky-island chests. Fuse a material onto a blade (雾傀角, 雾晶, 赤焰椒, 霜莲, 金叶草) for damage, toughness or an element, or onto arrows for fire, ice, shock and wind shots.
 - 缀合: grab loose planks, logs and crates with the gauntlet, move and turn them in the air, and bond them together to build bridges and steps.
 - A wider world, built in zones only as you come near: 21 trials (new kinds: pressure plates, burnable barricades and latches, duels), the 云阙 sky-island chain above the south-west coast, 30 星籽 to find (stone stacks, mossy rocks, rings between islands), fortified camps whose foes fight as a squad (one wakes the rest, only two swing at once, the others circle), and 地脉暗层: a dark cavern under the ground, reached through chasms, where waking 萤根 roots pushes the darkness back.
 - A day and night cycle, water reflections, post effects, and cel-shaded rendering.
@@ -48,7 +49,8 @@ src/main.js           entry: imports every module in world-building order, runs 
 src/core/             util (seeded random, noise, S shared state, fn late-bound calls),
                       renderer, state (player/quest/day state), hud, particles, audio
 src/sim/              pure game rules with no three.js or DOM (elements; gear: weapons, wear,
-                      fusing; atlas: the stage-2 world's data; squad: camp tactics), unit tested in Node
+                      fusing; atlas: the stage-2 world's data; squad: camp tactics; story: stage-3 quests,
+                      bosses and companions), unit tested in Node
 src/world/            terrain, sky, water, grass, colliders, things (registry of every physical
                       object), vegetation, structures (houses), breakables, points of interest,
                       updrafts, sky islands, shrines, props, physics, elemental (element runtime),
@@ -59,7 +61,8 @@ src/player/           player, input, camera, locomotion, animation
 src/combat/           enemies, arrows, abilities (织光手甲), boss 蚀心
 src/game/             NPCs, items & cooking, shrine flow, day/night, save (v2 format, migrates
                       v1 saves on load), title/story flow,
-                      quality, touch controls
+                      quality, touch controls; quests (stage 3: new people, side quests,
+                      岩冠巨像 and 渊瞳, companions), which loads last
 src/ui/               HUD rendering, menus, map
 src/render/           procedural models, glTF loading, skinned characters, village kit, post effects
 vendor/               three.js r170 + addons, Rapier (bundled copies)

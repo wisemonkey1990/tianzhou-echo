@@ -25,8 +25,12 @@ const EDEF = {
   mist: { name: '雾傀', hp: 28, r: 0.8, spd: 4.6, dmg: 4, range: 1.9, sight: 24, drops: [['cryst', 0.7], ['horn', 0.5]] },
   archer: { name: '雾射手', hp: 20, r: 0.7, spd: 3.2, dmg: 3, range: 22, sight: 32, drops: [['cryst', 1], ['horn', 0.3]] },
   brute: { name: '岩甲兽', hp: 110, r: 1.5, spd: 3.4, dmg: 8, range: 3.2, sight: 26, drops: [['cryst', 1], ['cryst', 1], ['horn', 1]] },
+  // stage 3 bosses: they run their own AI (game/quests.js sets e.ai); hy is where arrows hit the body
+  colossus: { name: '岩冠巨像', hp: 520, r: 2.6, spd: 3.2, dmg: 10, range: 5, sight: 40, hy: 3.4, boss: true, drops: [['cryst', 1], ['cryst', 1], ['cryst', 1], ['horn', 1]] },
+  abyss: { name: '渊瞳', hp: 420, r: 2.6, spd: 3, dmg: 6, range: 4, sight: 40, hy: 0, boss: true, drops: [['cryst', 1], ['cryst', 1], ['cryst', 1]] },
 };
 function makeEnemyMesh(type) {
+  const b = fn.bossMesh?.(type); if (b) { scene.add(b); return b; }
   const g = type === 'brute' ? buildBrute() : type === 'archer' ? buildArcher() : buildMistling();
   bake(g, [g.userData.eye]); scene.add(g); return g;
 }
@@ -72,15 +76,16 @@ function enemyShoot(from, to, spd = 18, dmg = 3, big = false) {
   const d = to.clone().sub(from); const t = d.length() / spd; const vel = d.divideScalar(t); vel.y += 0.5 * 6 * t;
   enemyShots.push({ pos: m.position, vel, m, dmg, life: 5, big });
 }
-function damageEnemy(e, dmg, from, kb = 6) {
+function damageEnemy(e, dmg, from, kb = 6, src = 'melee') {
   if (!e.alive) return;
+  if (e.dmgMul) dmg *= e.dmgMul(e, src); // bosses: armour, weak points
   if (e.el.frozen > 0) { // a blow on a frozen foe shatters the ice for extra damage
     dmg *= SHATTER_MULT; e.el.frozen = 0; iceShell(e, false);
     emit(e.pos.clone().setY(e.pos.y + 1), 18, 0xd8f4ff, 5, 0.6, 0.3, 6, e.d.r); audio.sfx('shatter');
   }
   e.hp -= dmg; e.hitT = 0.25; e.state = 'chase'; audio.sfx('hit'); if (e.squad) squadCall(e);
   emit(e.pos.clone().setY(e.pos.y + 1), 10, 0xffe0a0, 6, 0.4, 0.3);
-  if (from) { const d = e.pos.clone().sub(from); d.y = 0; d.normalize(); e.vel.x = d.x * kb * (e.type === 'brute' ? 0.3 : 1); e.vel.z = d.z * kb * (e.type === 'brute' ? 0.3 : 1); }
+  if (from && !e.d.boss) { const d = e.pos.clone().sub(from); d.y = 0; d.normalize(); e.vel.x = d.x * kb * (e.type === 'brute' ? 0.3 : 1); e.vel.z = d.z * kb * (e.type === 'brute' ? 0.3 : 1); }
   showDmg(e.pos.clone().setY(e.pos.y + 2), Math.round(dmg));
   if (e.hp <= 0) killEnemy(e);
 }
@@ -98,14 +103,15 @@ function elemActors(p, el, r, opts = {}) {
     if (dx * dx + dz * dz > rr * rr || Math.abs(cy - p.y) > rr + 1) continue;
     if (opts.ambient && el === EL.FIRE && e.el.fire > 0) continue;
     // big foes shrug elements off faster
-    const ev = hitElem(e.el, 'flesh', el, (opts.power ?? 1) * (e.type === 'brute' ? 0.5 : 1));
+    const ev = hitElem(e.el, 'flesh', el, (opts.power ?? 1) * (e.type === 'brute' ? 0.5 : e.d.boss ? 0.3 : 1));
     if (!ev) continue; n++;
     const c = e.pos.clone().setY(cy);
     if (ev === 'ignite') { audio.sfx('ignite'); emit(c, 10, 0xff8a30, 3, 0.5, 0.4, -3, e.d.r); if (!opts.ambient && e.state !== 'chase') e.state = 'chase'; }
+    else if (ev === 'freeze' && e.d.boss) { e.el.frozen = 0; audio.sfx('freeze'); emit(c, 14, 0xd8f4ff, 3, 0.5, 0.3, 1, e.d.r); } // too big to freeze
     else if (ev === 'freeze') { audio.sfx('freeze'); emit(c, 14, 0xd8f4ff, 3, 0.5, 0.3, 1, e.d.r); e.vel.set(0, 0, 0); }
     else if (ev === 'shock') { audio.sfx('zap'); emit(c, 12, 0xfff27a, 6, 0.25, 0.25, 0, e.d.r); }
     else if (ev === 'thaw' || ev === 'extinguish' || ev === 'dry') emit(c, 8, 0x9aa0a8, 1.5, 0.6, 0.4, -2, e.d.r);
-    else if (ev === 'gust') { const d = Math.hypot(dx, dz) || 1, k = e.type === 'brute' ? 3 : 9; e.vel.x += (dx / d) * k; e.vel.z += (dz / d) * k; }
+    else if (ev === 'gust' && !e.d.boss) { const d = Math.hypot(dx, dz) || 1, k = e.type === 'brute' ? 3 : 9; e.vel.x += (dx / d) * k; e.vel.z += (dz / d) * k; }
   }
   return n;
 }
@@ -122,6 +128,7 @@ function killEnemy(e) {
   // a fallen leader leaves the rest wavering for a moment
   if (e.leader && e.squad) for (const m of alive(e.squad)) { m.waver = SQUAD.waver; emit(m.pos.clone().setY(m.pos.y + 2.4), 6, 0x9ab0ff, 2, 0.5, 0.4, 0); }
   if (e.squad && !alive(e.squad).length) fn.onSquadCleared?.(e.squad);
+  e.onDeath?.(e);
 }
 function meleeHit(dmg) {
   const fx = -Math.sin(P.yaw), fz = -Math.cos(P.yaw); let hit = false, worn = false;
@@ -158,6 +165,7 @@ function updateEnemies(dt) {
     if (!S.inShrine && e.shrine) continue;
     const dp = P.pos.clone().sub(e.pos); const dist = Math.hypot(dp.x, dp.z);
     if (dist > 85) { e.m.visible = false; if (e.el.frozen > 0) { e.el.frozen = 0; iceShell(e, false); } continue; } e.m.visible = true;
+    if (e.ai) { bossElem(e, dt); if (e.alive) e.ai(e, dt, dp, dist); continue; } // bosses move themselves
     // element states: burning hurts and makes it flail about, ice holds it still, a shock stuns it
     const es = e.el;
     if (es.fire || es.frozen || es.shock || es.wet) {
@@ -249,8 +257,14 @@ function updateEnemies(dt) {
   }
 }
 const d0 = (e) => e.d.spd;
+// a boss burns and gets shocked like anyone, but never freezes solid or panics
+function bossElem(e, dt) {
+  const es = e.el; if (!(es.fire || es.shock || es.wet)) return;
+  stepElem(es, 'flesh', dt, {}); es.frozen = 0;
+  if (es.fire > 0) { e.burnT += dt; if (e.burnT >= 1) { e.burnT -= 1; elemHurt(e, elemDps(es)); } if (Math.random() < 0.6) emit(e.pos.clone().setY(e.pos.y + e.d.r), 1, 0xff7a2a, 1.6, 0.5, 0.5, -4, e.d.r); }
+}
 function respawnEnemies() {
-  for (const e of enemies) if (!e.alive && !e.shrine && e.deadT > 30 && e.home.distanceTo(P.pos) > 60) { clearElem(e.el); e.alive = true; e.hp = e.maxHp; e.pos.copy(e.home); e.state = 'idle'; e.m.visible = true; }
+  for (const e of enemies) if (!e.alive && !e.shrine && !e.noRespawn && e.deadT > 30 && e.home.distanceTo(P.pos) > 60) { clearElem(e.el); e.alive = true; e.hp = e.maxHp; e.pos.copy(e.home); e.state = 'idle'; e.m.visible = true; }
 }
 
 export { enemies, elemActors, damageEnemy, spawnEnemy, enemyShoot, killEnemy, respawnEnemies, updateEnemies, squads, addSquad };

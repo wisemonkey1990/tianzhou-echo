@@ -48,7 +48,11 @@ function updateArrows(dt) {
       // an arrow shot through a flame comes out burning
       if (!a.el && !S.inShrine && isInFire(a.pos)) { a.el = 'fire'; audio.sfx('ignite'); }
       let hit = false;
-      for (const e of enemies) if (e.alive && e.m.visible && a.pos.distanceTo(e.pos.clone().setY(e.pos.y + (e.type === 'brute' ? 1.6 : 0.9))) < e.d.r + 0.4) { damageEnemy(e, a.dmg ?? 14, a.pos.clone().sub(a.vel)); hit = true; break; }
+      for (const e of enemies) {
+        if (!e.alive || !e.m.visible) continue;
+        if (e.onArrow?.(e, a.pos, a.dmg ?? 14)) { hit = true; break; } // a boss's weak point
+        if (a.pos.distanceTo(e.pos.clone().setY(e.pos.y + (e.d.hy ?? (e.type === 'brute' ? 1.6 : 0.9)))) < e.d.r + 0.4) { damageEnemy(e, a.dmg ?? 14, a.pos.clone().sub(a.vel), 6, 'arrow'); hit = true; break; }
+      }
       if (!hit && S.boss.active && S.boss.alive) {
         if (a.pos.distanceTo(S.boss.eyeWorld) < 1.6 && S.boss.eyeOpen > 0.5) { S.boss.stunHit(); hit = true; }
         else if (a.pos.distanceTo(S.boss.core.position) < 4) { fn.damageBoss(4); emit(a.pos, 8, 0xffffff, 3, 0.3, 0.3); hit = true; }

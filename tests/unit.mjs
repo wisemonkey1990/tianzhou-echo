@@ -4,6 +4,7 @@ import { EL, IGNITE_DELAY, MATS, clearElem, conducts, elemActive, fireReach, hit
 import { ARROW_FUSE, FUSE, WEAPONS, WEAPON_DROPS, fuse, gainWeapon, loseWeapon, maxDur, newGear, syncGear, unbreakable, wear, weaponDmg, weaponEl } from '../src/sim/gear.js';
 import { CHASMS, DARK_CELL, DARK_R, FORTS, NEW_SHRINES, ROOTS, ROOT_LIGHT, SEEDS, SHRINE_TOTAL, SKY_ISLES, SKY_TOWER, darkCellsNear, darkSight, glideDrop, nearestRoot, seedReward, zoneWant } from '../src/sim/atlas.js';
 import { SQUAD, alive, callDelays, flankAngle, flankPoint, makeSquad, pickAttackers } from '../src/sim/squad.js';
+import { ABYSS, ARC, BELL_SHARDS, BOSSES, BOUNTY, COLOSSUS, COMPANIONS, STORY_NPCS, abyssEyeOpen, arcTalk, bellTalk, bossMove, bossReady, bountyTalk, colossusMul, followPoint, nextCompanion, pickTarget } from '../src/sim/story.js';
 import { SAVE_KEY, SAVE_KEY_V1, SAVE_VERSION, migrate, normalize, packSave, readSave, versionOf } from '../src/game/save-format.js';
 
 let failed = 0, n = 0;
@@ -246,6 +247,58 @@ const V1 = {
   const p = flankPoint(5, 5, 0, 1, 0);
   check('flank point sits on the ring', Math.abs(Math.hypot(p.x - 5, p.z - 5) - SQUAD.ring) < 1e-9);
   ms[2].alive = false; eq('alive() skips the fallen', alive(sq).length, 3);
+}
+
+// ---------- stage 3: story, side quests, companions, bosses ----------
+{
+  // the arc moves only when its condition holds
+  eq('arc: meeting 砚秋 starts it', arcTalk(0, 0), 1);
+  eq('arc: too few roots keeps it', arcTalk(1, ARC.roots - 1), 1);
+  eq('arc: enough roots sends you to 渊瞳', arcTalk(1, ARC.roots), 2);
+  eq('arc: talking does not beat the boss', arcTalk(2, 8), 2);
+  eq('arc: reporting back ends it', arcTalk(3, 8), 4);
+  eq('arc: done stays done', arcTalk(4, 8), 4);
+  eq('bounty: take it', bountyTalk(0, 0), 1);
+  eq('bounty: one camp is not enough', bountyTalk(1, BOUNTY.camps - 1), 1);
+  eq('bounty: enough camps wake the colossus', bountyTalk(1, BOUNTY.camps), 2);
+  eq('bounty: report back', bountyTalk(3, 4), 4);
+  eq('bell: taking it with no shards', bellTalk(0, 0), 1);
+  eq('bell: shards found before asking count', bellTalk(0, BELL_SHARDS.length), 2);
+  eq('bell: all shards', bellTalk(1, BELL_SHARDS.length), 2);
+  eq('bell: hand them in', bellTalk(2, BELL_SHARDS.length), 3);
+  check('the bounty reward is a real weapon', !!WEAPONS[BOUNTY.reward.weapon]);
+  check('the arc reward weapon exists', !!WEAPONS.rootlight);
+  check('three bell shards on three islands', new Set(BELL_SHARDS.map((b) => b.isle)).size === 3 && BELL_SHARDS.every((b) => SKY_ISLES.some((i) => i.id === b.isle && Math.hypot(b.dx, b.dz) < i.r - 2)));
+  // bosses wake only when their quest reaches them, never after they fall
+  const q = (o) => ({ arc: 0, side: { bounty: 0, bell: 0 }, bossDown: {}, ...o });
+  check('渊瞳 sleeps before the arc', !bossReady('abyss', q({ arc: 1 })));
+  check('渊瞳 wakes on step 2', bossReady('abyss', q({ arc: 2 })));
+  check('渊瞳 stays down', !bossReady('abyss', q({ arc: 2, bossDown: { abyss: true } })));
+  check('巨像 wakes on bounty step 2', bossReady('colossus', q({ side: { bounty: 2 } })) && !bossReady('colossus', q({ side: { bounty: 1 } })));
+  check('older saves without side quests', !bossReady('colossus', { arc: 0, roots: [] }));
+  check('渊瞳 eye: shut at first, opens later in the cycle', !abyssEyeOpen(0.5) && abyssEyeOpen((ABYSS.openFrom + ABYSS.openTo) / 2) && !abyssEyeOpen(ABYSS.cycle - 0.1));
+  check('渊瞳 eye opens every cycle', abyssEyeOpen(ABYSS.cycle * 3 + ABYSS.openFrom + 0.5));
+  check('巨像: armour cuts blows, kneeling lets them in', colossusMul(false) < 0.5 && colossusMul(true) > 1 && COLOSSUS.kneel > 2);
+  const mv = (id, f) => new Set(Array.from({ length: 20 }, (_, i) => bossMove(id, i / 20, f)));
+  check('巨像 uses all three moves', mv('colossus', 1).size === 3 && ['stomp', 'boulder', 'charge'].every((m) => mv('colossus', 1).has(m)));
+  check('渊瞳 uses all three moves', ['volley', 'summon', 'sweep'].every((m) => mv('abyss', 1).has(m)));
+  check('渊瞳 hall is open floor (no root or chasm in it)', ROOTS.every((r) => Math.hypot(r.x - BOSSES.abyss.x, r.z - BOSSES.abyss.z) > 40) && CHASMS.every((c) => Math.hypot(c.x - BOSSES.abyss.x, c.z - BOSSES.abyss.z) > 40) && Math.hypot(BOSSES.abyss.x, BOSSES.abyss.z) < DARK_R - 40);
+  check('a boss lets go further out than it wakes', Object.values(BOSSES).every((b) => b.leave > b.wake + 30));
+  // new people stand well away from the start (the start view and its cost stay as they were)
+  check('new people are far from the start', STORY_NPCS.every((n) => Math.hypot(n.x + 60, n.z - 128) > 66));
+  check('new people have names and looks', STORY_NPCS.every((n) => n.name && n.look && n.look.height));
+  // companions
+  eq('no companion yet', nextCompanion({}, ''), null);
+  eq('one companion', nextCompanion({ li: true }, ''), 'li');
+  eq('switching between two', nextCompanion({ li: true, ling: true }, 'li'), 'ling');
+  eq('and back', nextCompanion({ li: true, ling: true }, 'ling'), 'li');
+  check('both companions have a skill with a cooldown', Object.values(COMPANIONS).every((c) => c.skill && c.cd > 0 && c.hit > 0 && c.every > 0));
+  const fp = followPoint(0, 0, 0); // facing -z: behind is +z
+  check('a companion trails behind the hero', fp.z > 1.5 && Math.abs(fp.x) > 0.5 && Math.hypot(fp.x, fp.z) < 4);
+  const fp2 = followPoint(10, 10, Math.PI / 2); // facing -x: behind is +x
+  check('…whichever way the hero faces', fp2.x > 11.5);
+  eq('nearest foe in reach', pickTarget(0, 0, [[10, 0], null, [3, 4], [1, 30]], 16), 2);
+  eq('nothing in reach', pickTarget(0, 0, [[20, 0], null], 16), -1);
 }
 
 console.log(failed ? `✗ ${failed} of ${n} unit checks failed` : `✓ ${n} unit checks passed`);
