@@ -17,7 +17,7 @@ import { emit } from '../core/particles.js';
 import { audio } from '../core/audio.js';
 import { EL, clearElem, conducts, elemActive, fireReach, hitElem, stepElem } from '../sim/elements.js';
 import { SEA, grassAt, terrainH } from './terrain.js';
-import { grassBurns } from './grass.js';
+import { grassBurns, grassU } from './grass.js';
 import { nearThings, thingCenter, things } from './things.js';
 import { campfires } from './poi.js';
 import { updraft, windMat } from './updrafts.js';
@@ -105,6 +105,7 @@ let actorT = 0, heroBurnT = 0;
 function updateElements(dt) {
   sfxT -= dt;
   for (let i = 0; i < 4; i++) if (patchT[i] > 0) { patchT[i] -= dt; if (patchT[i] <= 0) grassBurns[i].set(0, 0, 0, 0); }
+  grassU.burnN.value = grassBurns.reduce((n, b) => n + (b.z > 0 ? 1 : 0), 0); // the grass shader skips burn tests when 0
   const px = P.pos.x, pz = P.pos.z;
   // fire spots: campfires near the hero, burning things, spreading grass fires
   fires.length = 0;

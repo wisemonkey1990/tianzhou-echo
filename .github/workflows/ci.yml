@@ -27,17 +27,20 @@ jobs:
         with:
           node-version: 22
           cache: npm
-      - name: Build and measure this PR
+      - name: Build this PR and the base branch
         run: |
           npm ci
           npm run build
-          node tests/perf.mjs --dist --swiftshader > /tmp/head.json
-      - name: Build and measure the base branch
-        run: |
           git worktree add /tmp/base "origin/${{ github.base_ref }}"
-          cd /tmp/base
-          npm ci
-          npm run build
-          node tests/perf.mjs --dist --swiftshader > /tmp/base.json
+          (cd /tmp/base && npm ci && npm run build)
+      # interleaved runs so machine noise hits both sides alike
+      - name: Measure
+        run: |
+          for i in 1 2; do
+            (cd /tmp/base && node tests/perf.mjs --dist --swiftshader > /tmp/base$i.json)
+            node tests/perf.mjs --dist --swiftshader > /tmp/head$i.json
+          done
       - name: Compare
-        run: node tests/perf-compare.mjs /tmp/base.json /tmp/head.json /tmp/base/dist dist | tee -a "$GITHUB_STEP_SUMMARY"
+        run: |
+          set -o pipefail
+          node tests/perf-compare.mjs /tmp/base1.json,/tmp/base2.json /tmp/head1.json,/tmp/head2.json /tmp/base/dist dist | tee -a "$GITHUB_STEP_SUMMARY"
