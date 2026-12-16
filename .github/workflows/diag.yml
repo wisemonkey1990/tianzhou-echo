@@ -1,0 +1,22 @@
+name: diag
+on:
+  push:
+    branches: [perf/diag]
+jobs:
+  diag:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: npm ci && npm run build
+      - run: |
+          git worktree add /tmp/base origin/main && (cd /tmp/base && npm ci && npm run build)
+      - run: |
+          for i in 1 2 3; do
+            (cd /tmp/base && timeout 600 node tests/perf.mjs --dist --swiftshader --breakdown > /tmp/base$i.json) || echo base $i failed
+            timeout 600 node tests/perf.mjs --dist --swiftshader --breakdown > /tmp/head$i.json || echo head $i failed
+          done
+          for f in base1 head1 base2 head2 base3 head3; do echo "### $f"; node -e "const r=JSON.parse(require('fs').readFileSync('/tmp/$f.json','utf8'));console.log(JSON.stringify({cpu:r.frameCpuMs,fps:r.fps,sim:r.simMs,calls:r.callsTotal,meshes:r.meshes,draws:r.drawsPer2Frames,gl:r.glCallsPerFrame,b:r.breakdownMs,top:r.callsTop.slice(0,8)}))" || true; done
