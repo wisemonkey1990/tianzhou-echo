@@ -61,3 +61,13 @@ See [public/CREDITS.txt](public/CREDITS.txt):
 - Character rig, animations and village kit: Quaternius (CC0).
 - Rendering: three.js (MIT).
 - Physics: Rapier (Apache-2.0).
+
+## 部署
+
+线上有两份，内容相同：
+
+- Cloudflare：https://tianzhou.lightos.wiki/ ，只有静态资源的 Worker `tianzhou`，配置在 `cloudflare.config.ts`。
+  `npm run build && npx cf deploy ./dist --force`。缓存头写在 `public/_headers`：`js/` 一年 immutable，其余每次回源校验。
+- 腾讯云北京：https://43.143.236.182/tianzhou/ ，nginx 静态目录 `/opt/tianzhou-echo`。
+
+两个地址的存档互不相通，存档放在浏览器的 localStorage 里，按域名隔离。

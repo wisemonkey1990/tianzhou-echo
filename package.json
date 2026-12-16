@@ -12,6 +12,7 @@
   "devDependencies": {
     "@babel/parser": "^8.1.8",
     "@babel/traverse": "^8.1.8",
+    "cf": "^1.1.0",
     "playwright": "^1.66.0",
     "vite": "^8.4.4"
   }
