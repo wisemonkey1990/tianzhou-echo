@@ -16,7 +16,7 @@ npm install
 npm run dev          # http://localhost:8123/index.html, hot reload
 npm run build        # production build in dist/ (static files, relative paths)
 npm run preview      # serve dist/ on http://localhost:8124
-npm test             # lint + desktop smoke test + touch test (uses an installed Chrome or Edge)
+npm test             # lint + smoke test + touch test + story playthrough (uses an installed Chrome or Edge)
 npm test -- --dist   # same, against the production build
 ```
 
@@ -27,6 +27,10 @@ touch switching). `npm test` boots the game, plays through the key flows (new ga
 compares a fingerprint of the generated world with `tests/fingerprint.json`. The world is built
 from a seeded random sequence, so a changed fingerprint means world generation changed. If that
 was intended, run `npm test -- --update` and commit the new fingerprint.
+`tests/story.mjs` plays the main story from a new game to the ending: it talks to 墨衡, clears the
+four trials (reloading the page halfway and continuing from the save), rides the 天风之柱 updraft
+and glides onto 天轴之冠, defeats 蚀心, and checks that the ending plays and the finished save loads.
+Run it alone with `node tests/story.mjs [--dist]`.
 `node tests/screenshot.mjs [out.png]` saves a screenshot of the hero running through the village.
 
 ## Project layout
