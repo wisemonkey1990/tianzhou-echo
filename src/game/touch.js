@@ -43,9 +43,11 @@ if (canTouch) {
   const tc = document.createElement('div'); tc.id = 'tc'; tc.className = 'hide'; document.body.appendChild(tc);
   const joy = document.createElement('div'); joy.id = 'joy'; joy.innerHTML = '<i></i>'; tc.appendChild(joy);
   const R = (r, b) => `right:calc(${r}px + env(safe-area-inset-right));bottom:calc(${b}px + env(safe-area-inset-bottom))`;
-  // compact cluster: one big attack key, the rest on a small arc around it (all within right-thumb reach)
+  // compact cluster: one big attack key, the rest on a small arc around it (all within right-thumb reach).
+  // Above the attack key, the right edge strip (about 60px) is left free: Android puts its own floating buttons there
+  // (the rotate suggestion when auto-rotate is off, vendor quick balls), and they covered the 弓 key.
   const TOP = (r) => `right:calc(${r}px + env(safe-area-inset-right));top:calc(10px + env(safe-area-inset-top))`;
-  const defs = [['attack', '攻', R(20, 22), '', 'xl act'], ['jump', '跳', R(112, 18), '', 'm act'], ['abil', '能', R(92, 96), '', 'xs act'], ['aim', '弓', R(36, 112), 'toggle', 'xs act'], ['use', '交', R(140, 104), '', 'm ctx'],
+  const defs = [['attack', '攻', R(20, 22), '', 'xl act'], ['jump', '跳', R(112, 18), '', 'm act'], ['abil', '能', R(124, 92), '', 'xs act'], ['aim', '弓', R(68, 112), 'toggle', 'xs act'], ['use', '交', R(182, 82), '', 'm ctx'],
     ['more', '☰', TOP(10), '', 'top'], ['menu', '包', TOP(56), '', 'top fan shut'], ['map', '图', TOP(100), '', 'top fan shut'], ['hint', '萤', TOP(144), '', 'top fan shut'], ['rot', '横', TOP(188), '', 'top fan shut'], ['pause', '停', TOP(232), '', 'top fan shut']];
   S.touchBtns = {}; let fanOpen = false;
   for (const [k, label, pos, mode, size] of defs) {

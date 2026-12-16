@@ -34,20 +34,34 @@ async function open(ctxOpts) {
   const btn = (label) => page.evaluate((label) => { const b = [...document.querySelectorAll('#tc .tb')].find((x) => x.textContent === label); if (!b) return null; const r = b.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; }, label);
   const tapBtn = async (label) => { await closeDlg(); const p = await btn(label); // hint dialogs pop up now and then; a tap would only advance them
     if (!p) throw new Error('no touch button ' + label); await page.touchscreen.tap(p.x, p.y); await page.waitForTimeout(150); };
+  // every touch button shown at once (hidden and folded ones included): no two may overlap, and above 攻 the
+  // right edge strip stays free, since Android draws its own floating buttons there (e.g. the rotate suggestion)
+  const layout = () => page.evaluate(() => {
+    const st = document.createElement('style'); st.textContent = '#tc{display:block!important}#tc .tb,#tc .tb.hide{display:grid!important;transform:none!important}'; document.head.appendChild(st);
+    const W = document.querySelector('#tc').getBoundingClientRect().right;
+    const bs = [...document.querySelectorAll('#tc .tb')].map((b) => ({ k: b.textContent, r: b.getBoundingClientRect(), top: b.classList.contains('top') }));
+    st.remove();
+    const bad = [];
+    for (let i = 0; i < bs.length; i++) for (let j = i + 1; j < bs.length; j++) { const a = bs[i].r, b = bs[j].r; if (a.left < b.right + 2 && b.left < a.right + 2 && a.top < b.bottom + 2 && b.top < a.bottom + 2) bad.push(bs[i].k + '×' + bs[j].k); }
+    for (const b of bs) if (!b.top && b.k !== '攻' && W - b.r.right < 60) bad.push(b.k + ' at the right edge');
+    return bad;
+  });
   const state = () => page.evaluate(() => ({ touchUI: document.body.classList.contains('touch'), tcShown: !document.querySelector('#tc')?.classList.contains('hide'), locked: !!document.pointerLockElement, yaw: window.__game.cam.yaw, aim: window.__game.P.aim }));
-  return { ctx, page, vp, alive, tapBtn, state };
+  return { ctx, page, vp, alive, tapBtn, state, layout };
 }
 
 try {
   // ---- phone ----
   {
-    const { ctx, page, vp, alive, tapBtn, state } = await open({ ...devices['Pixel 7'] });
+    const { ctx, page, vp, alive, tapBtn, state, layout } = await open({ ...devices['Pixel 7'] });
     let a = await alive(); check('phone: game runs with touch controls', a.ok && (await state()).tcShown, a.info);
+    let bad = await layout(); check('phone: touch buttons apart (portrait)', !bad.length, bad.join(', '));
     for (let i = 0; i < 3; i++) await tapBtn('攻');
     a = await alive(); check('phone: 攻 button', a.ok, a.info);
     await tapBtn('弓'); const aimed = await page.waitForFunction(() => window.__game.P.aim, null, { timeout: 8000 }).then(() => true, () => false); await tapBtn('攻'); a = await alive(); await tapBtn('弓');
     check('phone: 弓 button aims and shoots', a.ok && aimed, a.info + (aimed ? '' : ', not aiming'));
     await page.setViewportSize({ width: vp.height, height: vp.width }); a = await alive(); check('phone: rotate to landscape', a.ok, a.info);
+    bad = await layout(); check('phone: touch buttons apart (landscape)', !bad.length, bad.join(', '));
     await page.setViewportSize(vp); a = await alive(); check('phone: rotate back', a.ok, a.info);
     await tapBtn('☰'); await tapBtn('横'); a = await alive(); check('phone: 横 button', a.ok, a.info);
     await ctx.close();
