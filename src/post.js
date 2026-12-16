@@ -1,9 +1,9 @@
 // 天轴回响 — post-processing chain: soft depth-of-field (far blur), bloom, colour grade + vignette.
-import * as THREE from './three.module.min.js';
-import { EffectComposer } from './addons/postprocessing/EffectComposer.js';
-import { ShaderPass } from './addons/postprocessing/ShaderPass.js';
-import { UnrealBloomPass } from './addons/postprocessing/UnrealBloomPass.js';
-import { OutputPass } from './addons/postprocessing/OutputPass.js';
+import * as THREE from 'three';
+import { EffectComposer } from '../vendor/addons/postprocessing/EffectComposer.js';
+import { ShaderPass } from '../vendor/addons/postprocessing/ShaderPass.js';
+import { UnrealBloomPass } from '../vendor/addons/postprocessing/UnrealBloomPass.js';
+import { OutputPass } from '../vendor/addons/postprocessing/OutputPass.js';
 
 // one full-screen pass on the scene colour + depth:
 // depth-based ambient occlusion, height fog with sun in-scattering, sun shafts, far-field depth of field

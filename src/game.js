@@ -1,5 +1,5 @@
 // 天轴回响 — original open-world adventure. All content original.
-import * as THREE from './three.module.min.js';
+import * as THREE from 'three';
 
 // ---------- utils ----------
 const $ = (s) => document.querySelector(s);

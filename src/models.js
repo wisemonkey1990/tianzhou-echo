@@ -1,5 +1,5 @@
 // 天轴回响 — original stylized model library (cel-shaded). All designs original.
-import * as THREE from './three.module.min.js';
+import * as THREE from 'three';
 
 // ---------- cel shading ----------
 export const gradTex = (() => {

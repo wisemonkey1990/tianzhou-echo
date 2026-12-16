@@ -17,7 +17,7 @@ npx http-server -p 8123 -c-1 .
 ```
 
 ## Credits
-See [CREDITS.txt](CREDITS.txt):
+See [CREDITS.txt](public/CREDITS.txt):
 - Character rig, animations and village kit: Quaternius (CC0).
 - Rendering: three.js (MIT).
 - Physics: Rapier (Apache-2.0).

@@ -3,4 +3,4 @@ Third-party assets and libraries:
 - Character rig and motion clips: Quaternius, "Universal Animation Library" (Standard) — CC0 1.0. https://quaternius.com
 - Village building pieces and crates: Quaternius, "Medieval Village MegaKit" (Standard) — CC0 1.0. https://quaternius.com
 - three.js r170 and addons — MIT License.
-- Rapier physics (@dimforge/rapier3d-compat 0.14) — Apache License 2.0 (see addons/RAPIER_LICENSE.txt).
+- Rapier physics (@dimforge/rapier3d-compat 0.14) — Apache License 2.0 (see licenses/RAPIER_LICENSE.txt).
