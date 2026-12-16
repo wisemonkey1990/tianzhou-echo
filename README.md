@@ -5,6 +5,7 @@ An original open-world adventure game that runs in the browser, built with Three
 ## Features
 - An open world you can explore by climbing, gliding, swimming and rolling, with abilities you unlock (织光手甲).
 - Trial shrines, enemies, a bow, a village with houses you can enter, and objects you can break.
+- Elements: fire spreads through wood and dry grass and its heat rises as an updraft you can glide on; ice freezes foes (a hit shatters the ice for double damage); a gust shoves loose crates and fans flames.
 - A day and night cycle, water reflections, post effects, and cel-shaded rendering.
 - Touch controls for phones, including landscape mode.
 
@@ -16,10 +17,12 @@ npm install
 npm run dev          # http://localhost:8123/index.html, hot reload
 npm run build        # production build in dist/ (static files, relative paths)
 npm run preview      # serve dist/ on http://localhost:8124
-npm test             # lint + smoke test + touch test + story playthrough (uses an installed Chrome or Edge)
+npm test             # unit tests + lint + smoke test + touch test + story playthrough (uses an installed Chrome or Edge)
 npm test -- --dist   # same, against the production build
 ```
 
+`tests/unit.mjs` checks the pure rules in plain Node, no browser: element states (`src/sim/elements.js`)
+and the save format with its v1 → v2 migration (`src/game/save-format.js`).
 `tests/lint.mjs` fails if a local variable shadows a module import (a local `const S` once
 captured the shared-state reads `S.x` and froze the game on the first attack).
 `tests/touch.mjs` plays a phone (touch buttons, rotation) and a touchscreen laptop (mouse and
@@ -31,6 +34,8 @@ was intended, run `npm test -- --update` and commit the new fingerprint.
 four trials (reloading the page halfway and continuing from the save), rides the 天风之柱 updraft
 and glides onto 天轴之冠, defeats 蚀心, and checks that the ending plays and the finished save loads.
 Run it alone with `node tests/story.mjs [--dist]`.
+On pull requests, CI also builds the base branch and compares GL calls per frame, draw calls, shader
+programs and gzipped JS size (`tests/perf-compare.mjs`); a clear increase fails the check.
 `node tests/screenshot.mjs [out.png]` saves a screenshot of the hero running through the village.
 
 ## Project layout
@@ -39,17 +44,21 @@ index.html            page, HUD and menus (markup + CSS)
 src/main.js           entry: imports every module in world-building order, runs the main loop
 src/core/             util (seeded random, noise, S shared state, fn late-bound calls),
                       renderer, state (player/quest/day state), hud, particles, audio
-src/world/            terrain, sky, water, grass, colliders, vegetation, structures (houses),
-                      breakables, points of interest, updrafts, sky islands, shrines, props, physics
+src/sim/              pure game rules with no three.js or DOM (elements), unit tested in Node
+src/world/            terrain, sky, water, grass, colliders, things (registry of every physical
+                      object), vegetation, structures (houses), breakables, points of interest,
+                      updrafts, sky islands, shrines, props, physics, elemental (element runtime)
 src/player/           player, input, camera, locomotion, animation
 src/combat/           enemies, arrows, abilities (织光手甲), boss 蚀心
-src/game/             NPCs, items & cooking, shrine flow, day/night, save, title/story flow,
+src/game/             NPCs, items & cooking, shrine flow, day/night, save (v2 format, migrates
+                      v1 saves on load), title/story flow,
                       quality, touch controls
 src/ui/               HUD rendering, menus, map
 src/render/           procedural models, glTF loading, skinned characters, village kit, post effects
 vendor/               three.js r170 + addons, Rapier (bundled copies)
 public/assets/        glTF models (JSON with embedded buffers)
-tests/                lint, smoke and touch tests; perf, profile and screenshot helpers
+tests/                unit, lint, smoke, touch and story tests; perf (+ CI comparison), profile and
+                      screenshot helpers
 ```
 
 Modules are evaluated in the order `src/main.js` imports them, which is the order the world is

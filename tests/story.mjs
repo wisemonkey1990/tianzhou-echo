@@ -69,7 +69,8 @@ await page.addInitScript(() => {
       cv.dispatchEvent(new MouseEvent('mousedown', { button: 0, bubbles: true }));
       g.sim(2, 1 / 60); dispatchEvent(new MouseEvent('mouseup', { button: 0 })); g.sim(28, 1 / 60);
     },
-    save() { try { return JSON.parse(localStorage.getItem('tianzhou_echo_save_v1')); } catch (_) { return null; } },
+    // the current save (format v2, see src/game/save-format.js); p and q keep the v1 shape
+    save() { try { const d = JSON.parse(localStorage.getItem('tianzhou_echo_save_v2')); return d?.v === 2 ? d : null; } catch (_) { return null; } },
   };
 });
 

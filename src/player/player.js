@@ -8,7 +8,7 @@ import { VIL } from '../world/poi.js';
 
 // ---------- player ----------
 P.pos.y = P.lastSafe.y = VIL.h; // P itself lives in shared state
-const WEAPONS = { travel: { name: '旅者短剑', dmg: 9, spd: 1 }, gale: { name: '青岚刃', dmg: 15, spd: 1.1 }, frost: { name: '霜脊大剑', dmg: 24, spd: 0.75 } };
+const WEAPONS = { travel: { name: '旅者短剑', dmg: 9, spd: 1 }, gale: { name: '青岚刃', dmg: 15, spd: 1.1 }, frost: { name: '霜脊大剑', dmg: 24, spd: 0.75, el: 'ice' } };
 
 // player model: skeletal-animated rig (CC0 motion library) dressed in 岚's original outfit
 const pm = (() => {

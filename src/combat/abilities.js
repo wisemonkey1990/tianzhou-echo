@@ -10,6 +10,8 @@ import { audio } from '../core/audio.js';
 import { boxCol, groundAt, raycast, remCol } from '../world/colliders.js';
 import { updraft, updrafts, windMat } from '../world/updrafts.js';
 import { crates } from '../world/props.js';
+import { addThing, removeThing } from '../world/things.js';
+import { applyElement } from '../world/elemental.js';
 import { act, tap } from '../player/input.js';
 import { cam } from '../player/camera.js';
 
@@ -59,7 +61,7 @@ function updateAbility(dt) {
     const pl = S.inShrine.plate; for (const b of blocks) if (Math.abs(b.x - pl.x) < 2.6 && Math.abs(b.z - pl.z) < 2.6 && b.y < 0.6) { fn.openGate(S.inShrine); break; }
   }
 }
-function removeBlock(b) { scene.remove(b.m); remCol(b.col); S.phys.remStatic(b.col); for (const c of crates) c.body.wakeUp(); blocks.splice(blocks.indexOf(b), 1); emit(new THREE.Vector3(b.x, b.y + 0.6, b.z), 14, 0x8fe8ff, 3, 0.6, 0.4, -1, 2); }
+function removeBlock(b) { if (b.thing) removeThing(b.thing); scene.remove(b.m); remCol(b.col); S.phys.remStatic(b.col); for (const c of crates) c.body.wakeUp(); blocks.splice(blocks.indexOf(b), 1); emit(new THREE.Vector3(b.x, b.y + 0.6, b.z), 14, 0x8fe8ff, 3, 0.6, 0.4, -1, 2); }
 function selAbil(i) { if (P.abil[i]) { P.sel = i; audio.sfx('tick'); } }
 function cycleAbil(d) { for (let k = 1; k <= 3; k++) { const i = (P.sel + d * k + 9) % 3; if (P.abil[i]) { P.sel = i; audio.sfx('tick'); return; } } }
 function useAbility() {
@@ -78,6 +80,7 @@ function useAbility() {
     const col = boxCol(s.x, s.y, s.z, 3, 1.2, 3, { temp: true });
     S.phys.addStatic(col);
     const b = { m, col, x: s.x, y: s.y, z: s.z, t: 45 }; blocks.push(b);
+    b.thing = addThing({ kind: 'block', mat: 'light', obj: m, pos: m.position, r: 1.6, col });
     if (Math.abs(P.pos.x - s.x) < 1.5 + RAD && Math.abs(P.pos.z - s.z) < 1.5 + RAD && P.pos.y < s.y + 1.2 && P.pos.y > s.y - 1.8) { P.pos.y = s.y + 1.2; if (P.state !== 'climb') { P.state = 'ground'; P.vel.y = 0; } }
     emit(m.position, 20, 0x8fe8ff, 4, 0.6, 0.4, 0, 2.5); audio.sfx('build');
   } else {
@@ -86,6 +89,8 @@ function useAbility() {
     u.mesh.material.uniforms = windMat.uniforms;
     if (P.state === 'ground' || P.state === 'climb' || P.state === 'swim') { P.state = 'air'; P.vel.y = 14; P.climb = null; }
     emit(P.pos, 30, 0xbaffd8, 6, 0.8, 0.4, -4, 2); audio.sfx('wind');
+    // the gust also shoves loose things around you and fans nearby fires
+    applyElement(P.pos.clone().setY(P.pos.y + 0.5), 'wind', 7, { from: P.pos });
   }
 }
 

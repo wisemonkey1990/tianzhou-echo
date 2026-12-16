@@ -7,7 +7,9 @@ import { HM_GLSL, hmTex } from './terrain.js';
 // ---------- GPU grass ----------
 const GRASS_SIZE = 110, GRASS_N = 70000;
 const grassHoles = Array.from({ length: 8 }, () => new THREE.Vector4(0, 0, -1, -1));
-const grassU = { holes: { value: grassHoles }, time: { value: 0 }, hmap: { value: hmTex }, center: { value: new THREE.Vector2() }, light: { value: 1 }, push: { value: new THREE.Vector3() } };
+// burnt patches (world/elemental.js): x, z, radius (0 = unused); grass inside is gone until it regrows
+const grassBurns = Array.from({ length: 4 }, () => new THREE.Vector4(0, 0, 0, 0));
+const grassU = { holes: { value: grassHoles }, burns: { value: grassBurns }, burnN: { value: 0 }, time: { value: 0 }, hmap: { value: hmTex }, center: { value: new THREE.Vector2() }, light: { value: 1 }, push: { value: new THREE.Vector3() } };
 const grass = (() => {
   const g = new THREE.InstancedBufferGeometry();
   g.setAttribute('position', new THREE.BufferAttribute(new Float32Array([-0.06, 0, 0, 0.06, 0, 0, -0.035, 0.5, 0.02, 0.035, 0.5, 0.02, 0, 1, 0.05]), 3));
@@ -18,12 +20,13 @@ const grass = (() => {
   g.instanceCount = GRASS_N;
   const m = new THREE.ShaderMaterial({
     uniforms: THREE.UniformsUtils.merge([THREE.UniformsLib.fog, grassU]), fog: true, side: THREE.DoubleSide,
-    vertexShader: `uniform vec4 holes[8]; uniform float time; uniform vec2 center; uniform vec3 push; attribute vec4 aOff; varying float vy; varying float vr; varying vec3 vtint; ${HM_GLSL}
+    vertexShader: `uniform vec4 holes[8]; uniform vec4 burns[4]; uniform float burnN; uniform float time; uniform vec2 center; uniform vec3 push; attribute vec4 aOff; varying float vy; varying float vr; varying vec3 vtint; ${HM_GLSL}
     #include <fog_pars_vertex>
     void main(){ float S=${GRASS_SIZE}.; vec2 wp=center+mod(aOff.xy*S-center+S*.5,S)-S*.5;
       float dens=hmG(wp); float h=hmH(wp); float d=distance(wp,center);
       float cd=distance(wp,cameraPosition.xz); float k=step(aOff.z,dens)*(1.-smoothstep(S*.32,S*.5,d))*smoothstep(1.5,5.,cd);
       for(int i=0;i<8;i++){ vec4 hq=holes[i]; if(abs(wp.x-hq.x)<hq.z&&abs(wp.y-hq.y)<hq.w) k=0.; }
+      if(burnN>0.) for(int i=0;i<4;i++){ vec4 bq=burns[i]; if(bq.z>0.&&distance(wp,bq.xy)<bq.z*(.85+aOff.z*.3)) k=0.; }
       float sc=(.45+aOff.w*.45)*k; float a=aOff.w*31.4; float ca=cos(a),sa=sin(a);
       vec3 p=position*vec3(1.,sc*(.55+aOff.z*.45),1.); p.xz*=sc>0.?1.:0.; p=vec3(p.x*ca-p.z*sa,p.y,p.x*sa+p.z*ca);
       float wv=sin(time*1.8+wp.x*.15+wp.y*.11)*.5+sin(time*3.1+wp.x*.4)*.2;
@@ -41,8 +44,8 @@ const grass = (() => {
     #include <fog_fragment>
     }`
   });
-  Object.assign(m.uniforms, { holes: grassU.holes, time: grassU.time, hmap: grassU.hmap, center: grassU.center, light: grassU.light, push: grassU.push });
+  Object.assign(m.uniforms, { holes: grassU.holes, burns: grassU.burns, burnN: grassU.burnN, time: grassU.time, hmap: grassU.hmap, center: grassU.center, light: grassU.light, push: grassU.push });
   const me = new THREE.Mesh(g, m); me.frustumCulled = false; scene.add(me); return me;
 })();
 
-export { grassHoles, grass, grassU };
+export { grassHoles, grassBurns, grass, grassU };

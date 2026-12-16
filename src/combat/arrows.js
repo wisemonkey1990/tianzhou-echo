@@ -11,6 +11,7 @@ import { pointSolid, raycast } from '../world/colliders.js';
 import { hitBreakables } from '../world/breakables.js';
 import { cam } from '../player/camera.js';
 import { damageEnemy, enemies } from './enemies.js';
+import { applyElement, isInFire } from '../world/elemental.js';
 
 // ---------- arrows ----------
 Object.assign(fn, { shootArrow }); // called from earlier modules
@@ -33,6 +34,8 @@ function updateArrows(dt) {
     const steps = 3;
     for (let k = 0; k < steps; k++) {
       a.vel.y -= 9 * dt / steps; a.pos.addScaledVector(a.vel, dt / steps);
+      // an arrow shot through a flame comes out burning
+      if (!a.el && !S.inShrine && isInFire(a.pos)) { a.el = 'fire'; audio.sfx('ignite'); }
       let hit = false;
       for (const e of enemies) if (e.alive && e.m.visible && a.pos.distanceTo(e.pos.clone().setY(e.pos.y + (e.type === 'brute' ? 1.6 : 0.9))) < e.d.r + 0.4) { damageEnemy(e, 14, a.pos.clone().sub(a.vel)); hit = true; break; }
       if (!hit && S.boss.active && S.boss.alive) {
@@ -40,10 +43,11 @@ function updateArrows(dt) {
         else if (a.pos.distanceTo(S.boss.core.position) < 4) { fn.damageBoss(4); emit(a.pos, 8, 0xffffff, 3, 0.3, 0.3); hit = true; }
       }
       if (!hit && hitBreakables(a.pos, 0.15, null, 2, a.pos.clone().sub(a.vel))) hit = true;
-      if (hit) { scene.remove(a.m); arrows.splice(i, 1); break; }
+      if (hit) { if (a.el) applyElement(a.pos, a.el, 1.3); scene.remove(a.m); arrows.splice(i, 1); break; }
       if (S.inShrine && S.inShrine.targets) { const tg = S.inShrine.targets.find((t) => !t.lit && t.m.position.distanceTo(a.pos) < 1.1); if (tg) { tg.lit = true; tg.m.material.color.set(0xffd36b); audio.sfx('chest'); emit(a.pos, 16, 0xffd36b, 3, 0.5, 0.3); toast(`靶心命中（${S.inShrine.targets.filter((t) => t.lit).length}/3）`); scene.remove(a.m); arrows.splice(i, 1); break; } }
-      if (pointSolid(a.pos.x, a.pos.y, a.pos.z)) { a.stuck = true; a.life = 6; audio.sfx('thunk'); break; }
+      if (pointSolid(a.pos.x, a.pos.y, a.pos.z)) { a.stuck = true; a.life = 6; audio.sfx('thunk'); if (a.el) { applyElement(a.pos, a.el, 1.3); a.el = null; } break; }
     }
+    if (a.el === 'fire' && Math.random() < 0.7) emit(a.pos, 1, Math.random() < 0.5 ? 0xff7a2a : 0xffc040, 0.6, 0.35, 0.3, -2);
     if (!a.stuck) a.m.lookAt(a.pos.clone().add(a.vel));
   }
 }

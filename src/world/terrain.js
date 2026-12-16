@@ -132,6 +132,8 @@ const hmTex = (() => {
   const t = new THREE.DataTexture(d, NP, NP, THREE.RGBAFormat, THREE.FloatType);
   t.minFilter = t.magFilter = THREE.NearestFilter; t.needsUpdate = true; return t;
 })();
+// grass density at a point (same nearest sample the grass shader's hmG takes)
+function grassAt(x, z) { const i = Math.round((x + WH) / STEP), j = Math.round((z + WH) / STEP); if (i < 0 || j < 0 || i > N || j > N) return 0; return grassDensity[j * NP + i]; }
 const HM_GLSL = `
 uniform sampler2D hmap;
 float hmH(vec2 p){ vec2 g=(p+${WH.toFixed(1)})/${STEP.toFixed(5)}; ivec2 i=ivec2(floor(g)); i=clamp(i,ivec2(0),ivec2(${N - 1})); vec2 f=clamp(g-vec2(i),0.,1.);
@@ -140,4 +142,4 @@ float hmH(vec2 p){ vec2 g=(p+${WH.toFixed(1)})/${STEP.toFixed(5)}; ivec2 i=ivec2
 float hmG(vec2 p){ vec2 g=(p+${WH.toFixed(1)})/${STEP.toFixed(5)}; ivec2 i=clamp(ivec2(floor(g+.5)),ivec2(0),ivec2(${N})); return texelFetch(hmap,i,0).g; }
 `;
 
-export { WH, SEA, hmTex, HM_GLSL, terrainH, terrainGrad, FLATS, biome, pathDist, NP, HT, terrain };
+export { WH, SEA, hmTex, HM_GLSL, terrainH, terrainGrad, FLATS, biome, pathDist, NP, HT, terrain, grassAt };
