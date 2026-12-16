@@ -1,7 +1,7 @@
 // 天轴回响 — rigid-body props on Rapier (Apache-2.0, dimforge).
 // The hero keeps the hand-tuned character controller; Rapier runs the props (crates, built blocks)
 // and a kinematic capsule that follows the hero so walking into a crate actually shoves it.
-import RAPIER from '../vendor/addons/rapier.es.js';
+import RAPIER from '../../vendor/addons/rapier.es.js';
 
 let ready = null;
 export const initRapier = () => (ready ||= RAPIER.init());

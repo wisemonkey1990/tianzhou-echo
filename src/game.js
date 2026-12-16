@@ -50,11 +50,11 @@ async function goLandscape() {
 }
 function toggleLandscape() { if (forcedRot) { setForcedRot(false); try { screen.orientation.unlock(); } catch (_) {} } else goLandscape(); }
 
-import { makeBlob, bake, gradTex, toon, outline, mesh, mergeGeos, broadleafGeos, pineGeo, rockGeo, bushGeo, buildHuman, buildSword, buildBow, buildGlider, buildMistling, buildArcher, buildBrute, buildOwl, buildHouse, buildFence, buildLamp, outlineMat } from './models.js';
-import { loadRig, buildSkinned, aimBone, worldRot, ClipBlend } from './skinned.js';
-import { makePost } from './post.js';
-import { loadKit, buildKitHouse, buildKitProp, buildKitFloor } from './kit.js';
-import { makePhysics, initRapier } from './physics.js';
+import { makeBlob, bake, gradTex, toon, outline, mesh, mergeGeos, broadleafGeos, pineGeo, rockGeo, bushGeo, buildHuman, buildSword, buildBow, buildGlider, buildMistling, buildArcher, buildBrute, buildOwl, buildHouse, buildFence, buildLamp, outlineMat } from './render/models.js';
+import { loadRig, buildSkinned, aimBone, worldRot, ClipBlend } from './render/skinned.js';
+import { makePost } from './render/post.js';
+import { loadKit, buildKitHouse, buildKitProp, buildKitFloor } from './render/kit.js';
+import { makePhysics, initRapier } from './world/physics.js';
 { // download + decode everything in parallel, with progress on the title screen
   const ld = document.querySelector('#loading'); let n = 0; const tick = (p) => p.then((v) => { n++; ld.textContent = `正在载入资源…… ${n}/3`; return v; });
   ld.textContent = '正在载入资源…… 0/3';
@@ -571,20 +571,20 @@ function house(x, z, rot, w, d, roofMat, opts = {}) {
   // interactions
   const toW = (lx, lz, ly = 0) => { const [wx, wz] = wpt(lx, lz); return new THREE.Vector3(wx, y + FL + ly, wz); };
   const doorPos = toW(dx, -D / 2, 0);
-  interactables.push({ pos: doorPos, r: 2.2, get label() { return hs.want ? '关门' : '开门'; }, act: () => { hs.want = hs.want ? 0 : 1; audio.sfx('door'); } });
-  interactables.push({ pos: toW(bx, bz), r: 1.9, label: '睡觉（到第二天早晨）', act: () => sleepInBed(toW(bx, bz, 0.55), rot) });
-  for (const ch of chairs) interactables.push({ pos: toW(ch.lx, ch.lz), r: 1.3, label: '坐下', act: () => sitOn(toW(ch.lx, ch.lz, 0), rot + ch.face) });
+  S.interactables.push({ pos: doorPos, r: 2.2, get label() { return hs.want ? '关门' : '开门'; }, act: () => { hs.want = hs.want ? 0 : 1; audio.sfx('door'); } });
+  S.interactables.push({ pos: toW(bx, bz), r: 1.9, label: '睡觉（到第二天早晨）', act: () => fn.sleepInBed(toW(bx, bz, 0.55), rot) });
+  for (const ch of chairs) S.interactables.push({ pos: toW(ch.lx, ch.lz), r: 1.3, label: '坐下', act: () => fn.sitOn(toW(ch.lx, ch.lz, 0), rot + ch.face) });
   bake(inr); hs.inr = inr;
   hs.lightPos = toW(0, 0, 2.5);
   hs.chimney = toW(W / 2 - 1.2, D / 2 - 1.5, H + 3.4 - FL);
   // breakables: pots on the floor and shelf, barrel + pots outside by the wall
   queueMicrotask(() => {
-    const pp = (lx, lz, ly, big) => { const v = toW(lx, lz, ly); addPot(v.x, v.y, v.z, big); };
+    const pp = (lx, lz, ly, big) => { const v = toW(lx, lz, ly); fn.addPot(v.x, v.y, v.z, big); };
     pp(sx + 0.6, sz + 0.2, 0, true); pp(sx + 0.55, sz - 0.5, 0, false); pp(sx + 0.02, sz - 0.3, 0.45, false); pp(sx + 0.02, sz + 0.3, 0.95, false);
     const out = (lx, lz) => { const [wx, wz] = wpt(lx, lz); return [wx, terrainH(wx, wz), wz]; };
-    { const [a1, b1, c1] = out(-W / 2 + 0.6, -D / 2 - 0.8); addBarrel(a1, b1, c1); }
-    { const [a1, b1, c1] = out(-W / 2 + 1.4, -D / 2 - 0.7); addPot(a1, b1, c1, true); }
-    { const [a1, b1, c1] = out(W / 2 + 0.8, 0.5); addPot(a1, b1, c1, false); addBarrel(a1, b1, c1 + 0.9 * Math.cos(rot)); }
+    { const [a1, b1, c1] = out(-W / 2 + 0.6, -D / 2 - 0.8); fn.addBarrel(a1, b1, c1); }
+    { const [a1, b1, c1] = out(-W / 2 + 1.4, -D / 2 - 0.7); fn.addPot(a1, b1, c1, true); }
+    { const [a1, b1, c1] = out(W / 2 + 0.8, 0.5); fn.addPot(a1, b1, c1, false); fn.addBarrel(a1, b1, c1 + 0.9 * Math.cos(rot)); }
   });
   { const i = houses.length; if (i < 8) { const rx = Math.abs(Math.cos(rot)) > 0.5; grassHoles[i].set(x, z, (rx ? W : D) / 2 + 0.3, (rx ? D : W) / 2 + 0.3); } }
   houses.push(hs);
@@ -620,6 +620,7 @@ function updateHouses(dt) {
   else houseLight.intensity = lerp(houseLight.intensity, 0, Math.min(1, dt * 3));
 }
 // ---------- breakables: clay pots, barrels (and crates, see props) ----------
+Object.assign(fn, { addPot, addBarrel }); // called from earlier modules
 const breakables = [], debris = [];
 const POT_COLS = [0xc0784a, 0xb5653a, 0xd09a62, 0x9a6a4a];
 const potGeos = [
@@ -695,12 +696,13 @@ function updateBreakables(dt) {
   if (P.state === 'roll') hitBreakables(P.pos.clone().setY(P.pos.y + 0.4), 0.6, null, 1, P.pos);
 }
 function breakCrate(c) {
-  c.broken = true; scene.remove(c.mesh); remCol(c.col); if (phys.world) phys.world.removeRigidBody(c.body);
+  c.broken = true; scene.remove(c.mesh); remCol(c.col); if (S.phys.world) S.phys.world.removeRigidBody(c.body);
   breakObj({ kind: 'crate', g: new THREE.Group(), pos: c.mesh.position.clone().setY(c.mesh.position.y - 0.5), r: 0.6, h: 1, color: 0xa07a4a }, P.pos);
-  crates.splice(crates.indexOf(c), 1);
+  S.crates.splice(S.crates.indexOf(c), 1);
 }
 function nearTrees(x, z, r) { const out = []; for (const c of nearCols(x, z, r)) if (c.tree && Math.hypot(c.x - x, c.z - z) < r + c.r) out.push(c.tree); return out; }
 // ---------- ambient life: butterflies, birds, chimney smoke ----------
+Object.assign(fn, { sitOn, sleepInBed }); // called from earlier modules
 const life = (() => {
   const wingG = new THREE.PlaneGeometry(0.16, 0.12).translate(0.08, 0, 0);
   const cols = [0xffd36b, 0xff9a7a, 0x9ad8ff, 0xffffff, 0xd8a0ff];
@@ -763,6 +765,7 @@ function sleepInBed(p, rot) {
 
 // ---------- points of interest ----------
 const interactables = []; // {pos:Vector3, r, label, act, cond?}
+S.interactables = interactables; // read by earlier modules
 const markers = []; // map/compass markers {x,z,label,type}
 const campfires = [];
 const campRock = rockGeo(9);
@@ -1114,23 +1117,23 @@ SHRINES.forEach(buildShrine);
 bake(scene);
 
 // ---------- rigid-body props (Rapier) ----------
-let phys;
-try { phys = await makePhysics({ terrainH }); }
+S.phys = undefined;
+try { S.phys = await makePhysics({ terrainH }); }
 catch (e) { // physics engine unavailable (e.g. WebAssembly blocked): props stay put, game still runs
   console.warn('physics disabled', e);
-  phys = { props: [], addStatic() {}, remStatic() {}, addBox(mesh) { const pr = { mesh, body: { isSleeping: () => true, wakeUp() {} } }; return pr; }, step() {}, push() {}, impulse() {} };
+  S.phys = { props: [], addStatic() {}, remStatic() {}, addBox(mesh) { const pr = { mesh, body: { isSleeping: () => true, wakeUp() {} } }; return pr; }, step() {}, push() {}, impulse() {} };
 }
-const crates = [];
+const crates = []; S.crates = crates; // read by earlier modules
 function crateStack(cx, cz, n, rot = 0) {
   // nearby static scenery so crates rest on / bump into it
-  for (let i = Math.floor((cx - 24) / CS); i <= Math.floor((cx + 24) / CS); i++) for (let j = Math.floor((cz - 24) / CS); j <= Math.floor((cz + 24) / CS); j++) for (const c of cgrid.get(i + ',' + j) || []) if (!c.temp && !c.dyn) phys.addStatic(c);
+  for (let i = Math.floor((cx - 24) / CS); i <= Math.floor((cx + 24) / CS); i++) for (let j = Math.floor((cz - 24) / CS); j <= Math.floor((cz + 24) / CS); j++) for (const c of cgrid.get(i + ',' + j) || []) if (!c.temp && !c.dyn) S.phys.addStatic(c);
   const spots = [[0, 0, 0], [1.15, 0, 0.1], [0.55, 1, 0.05], [-1.1, 0, 0.3], [-0.5, 1, 0.2], [0.05, 2, 0.1]];
   for (let k = 0; k < n; k++) {
     const [ox, oy, oz] = spots[k % spots.length];
     const x = cx + ox * Math.cos(rot) - oz * Math.sin(rot), z = cz + ox * Math.sin(rot) + oz * Math.cos(rot);
     const m = buildKitProp('Prop_Crate', k % 2 ? 0xe8d8c0 : null); const y = terrainH(x, z) + 0.545 + oy * 1.09;
     m.position.set(x, y, z); m.rotation.y = rot + (k * 0.37) % 0.3; scene.add(m);
-    const pr = phys.addBox(m, 0.53, 0.53, 0.53, 6);
+    const pr = S.phys.addBox(m, 0.53, 0.53, 0.53, 6);
     pr.col = boxCol(x, y - 0.53, z, 1.06, 1.06, 1.06, { dyn: true, climb: false }); crates.push(pr);
     addBlob(() => m.position, 0.7, () => m.position.y - terrainH(m.position.x, m.position.z) < 0.9);
   }
@@ -1143,9 +1146,9 @@ function updateProps(dt) {
   if (P.state === 'ground' && wd.mag > 0.2) {
     const fx = wd.x / Math.hypot(wd.x, wd.z), fz = wd.z / Math.hypot(wd.x, wd.z);
     for (const c of crates) { const m = c.mesh.position; const dx = m.x - P.pos.x, dz = m.z - P.pos.z, d = Math.hypot(dx, dz);
-      if (Math.abs(dx) < 1.15 && Math.abs(dz) < 1.15 && m.y - P.pos.y < 1.6 && m.y - P.pos.y > -0.45 && (dx * fx + dz * fz) / d > 0.35) { const v = Math.min(sp, 3.2); phys.push(c, fx * v, fz * v); P.pushT = 0.2; P.pushN = (P.pushN || 0) + 1; } }
+      if (Math.abs(dx) < 1.15 && Math.abs(dz) < 1.15 && m.y - P.pos.y < 1.6 && m.y - P.pos.y > -0.45 && (dx * fx + dz * fz) / d > 0.35) { const v = Math.min(sp, 3.2); S.phys.push(c, fx * v, fz * v); P.pushT = 0.2; P.pushN = (P.pushN || 0) + 1; } }
   }
-  phys.step(dt, P.pos);
+  S.phys.step(dt, P.pos);
   for (const c of crates) {
     if (c.body.isSleeping()) continue;
     const m = c.mesh.position; remCol(c.col); c.col = boxCol(m.x, m.y - 0.6, m.z, 1.15, 1.2, 1.15, { dyn: true, climb: false });
@@ -1536,11 +1539,11 @@ function meleeHit(dmg) {
     const dx = e.pos.x - P.pos.x, dz = e.pos.z - P.pos.z, dy = e.pos.y - P.pos.y, d = Math.hypot(dx, dz);
     if (d < 2.6 + e.d.r && Math.abs(dy) < 2.5 && (dx * fx + dz * fz) / (d || 1) > -0.1) { damageEnemy(e, dmg, P.pos); hit = true; }
   }
-  if (boss.active && boss.alive) { const d = boss.core.position.distanceTo(P.pos.clone().setY(P.pos.y + 1)); if (d < 4.5 + (boss.stun > 0 ? 1.5 : 0)) { damageBoss(dmg * (boss.stun > 0 ? 1.4 : 0.35)); hit = true; } }
+  if (S.boss.active && S.boss.alive) { const d = S.boss.core.position.distanceTo(P.pos.clone().setY(P.pos.y + 1)); if (d < 4.5 + (S.boss.stun > 0 ? 1.5 : 0)) { fn.damageBoss(dmg * (S.boss.stun > 0 ? 1.4 : 0.35)); hit = true; } }
   if (hitBreakables(P.pos.clone().setY(P.pos.y + 0.8), 2.2, { x: fx, z: fz }, 1, P.pos)) hit = true;
   for (const c of crates) { const m = c.mesh.position; const dx = m.x - P.pos.x, dz = m.z - P.pos.z, d = Math.hypot(dx, dz);
     if (!c.broken && d < 2.4 && Math.abs(m.y - P.pos.y - 0.6) < 1.8 && (dx * fx + dz * fz) / (d || 1) > 0.2) { c.hp = (c.hp ?? 3) - (P.combo === 2 ? 2 : 1);
-      if (c.hp <= 0) breakCrate(c); else { phys.impulse(c, fx * dmg * 4, 6 + dmg * 0.6, fz * dmg * 4, { x: m.x, y: m.y + 0.3, z: m.z }); audio.sfx('hit'); emit(m.clone(), 6, 0xc8a070, 3, 0.4, 0.3); } hit = true; } }
+      if (c.hp <= 0) breakCrate(c); else { S.phys.impulse(c, fx * dmg * 4, 6 + dmg * 0.6, fz * dmg * 4, { x: m.x, y: m.y + 0.3, z: m.z }); audio.sfx('hit'); emit(m.clone(), 6, 0xc8a070, 3, 0.4, 0.3); } hit = true; } }
   // shake trees: leaves fall, broadleaf trees may drop fruit
   for (const t of nearTrees(P.pos.x, P.pos.z, 2.6)) {
     const dx = t.x - P.pos.x, dz = t.z - P.pos.z, d = Math.hypot(dx, dz); if ((dx * fx + dz * fz) / (d || 1) < 0.2) continue;
@@ -1647,9 +1650,9 @@ function updateArrows(dt) {
       a.vel.y -= 9 * dt / steps; a.pos.addScaledVector(a.vel, dt / steps);
       let hit = false;
       for (const e of enemies) if (e.alive && e.m.visible && a.pos.distanceTo(e.pos.clone().setY(e.pos.y + (e.type === 'brute' ? 1.6 : 0.9))) < e.d.r + 0.4) { damageEnemy(e, 14, a.pos.clone().sub(a.vel)); hit = true; break; }
-      if (!hit && boss.active && boss.alive) {
-        if (a.pos.distanceTo(boss.eyeWorld) < 1.6 && boss.eyeOpen > 0.5) { boss.stunHit(); hit = true; }
-        else if (a.pos.distanceTo(boss.core.position) < 4) { damageBoss(4); emit(a.pos, 8, 0xffffff, 3, 0.3, 0.3); hit = true; }
+      if (!hit && S.boss.active && S.boss.alive) {
+        if (a.pos.distanceTo(S.boss.eyeWorld) < 1.6 && S.boss.eyeOpen > 0.5) { S.boss.stunHit(); hit = true; }
+        else if (a.pos.distanceTo(S.boss.core.position) < 4) { fn.damageBoss(4); emit(a.pos, 8, 0xffffff, 3, 0.3, 0.3); hit = true; }
       }
       if (!hit && hitBreakables(a.pos, 0.15, null, 2, a.pos.clone().sub(a.vel))) hit = true;
       if (hit) { scene.remove(a.m); arrows.splice(i, 1); break; }
@@ -1706,7 +1709,7 @@ function updateAbility(dt) {
     const pl = S.inShrine.plate; for (const b of blocks) if (Math.abs(b.x - pl.x) < 2.6 && Math.abs(b.z - pl.z) < 2.6 && b.y < 0.6) { fn.openGate(S.inShrine); break; }
   }
 }
-function removeBlock(b) { scene.remove(b.m); remCol(b.col); phys.remStatic(b.col); for (const c of crates) c.body.wakeUp(); blocks.splice(blocks.indexOf(b), 1); emit(new THREE.Vector3(b.x, b.y + 0.6, b.z), 14, 0x8fe8ff, 3, 0.6, 0.4, -1, 2); }
+function removeBlock(b) { scene.remove(b.m); remCol(b.col); S.phys.remStatic(b.col); for (const c of crates) c.body.wakeUp(); blocks.splice(blocks.indexOf(b), 1); emit(new THREE.Vector3(b.x, b.y + 0.6, b.z), 14, 0x8fe8ff, 3, 0.6, 0.4, -1, 2); }
 function selAbil(i) { if (P.abil[i]) { P.sel = i; audio.sfx('tick'); } }
 function cycleAbil(d) { for (let k = 1; k <= 3; k++) { const i = (P.sel + d * k + 9) % 3; if (P.abil[i]) { P.sel = i; audio.sfx('tick'); return; } } }
 function useAbility() {
@@ -1723,7 +1726,7 @@ function useAbility() {
     const m = new THREE.Mesh(new THREE.BoxGeometry(3, 1.2, 3), blockMat.clone()); m.castShadow = m.receiveShadow = true; m.position.set(s.x, s.y + 0.6, s.z); scene.add(m);
     const edges = new THREE.LineSegments(new THREE.EdgesGeometry(m.geometry), new THREE.LineBasicMaterial({ color: 0xffffff })); m.add(edges);
     const col = boxCol(s.x, s.y, s.z, 3, 1.2, 3, { temp: true });
-    phys.addStatic(col);
+    S.phys.addStatic(col);
     const b = { m, col, x: s.x, y: s.y, z: s.z, t: 45 }; blocks.push(b);
     if (Math.abs(P.pos.x - s.x) < 1.5 + RAD && Math.abs(P.pos.z - s.z) < 1.5 + RAD && P.pos.y < s.y + 1.2 && P.pos.y > s.y - 1.8) { P.pos.y = s.y + 1.2; if (P.state !== 'climb') { P.state = 'ground'; P.vel.y = 0; } }
     emit(m.position, 20, 0x8fe8ff, 4, 0.6, 0.4, 0, 2.5); audio.sfx('build');
@@ -1737,6 +1740,7 @@ function useAbility() {
 }
 
 // ---------- boss 蚀心 ----------
+Object.assign(fn, { damageBoss }); // called from earlier modules
 const boss = (() => {
   const g = new THREE.Group(); scene.add(g); g.visible = false;
   const core = new THREE.Group(); g.add(core);
@@ -1754,7 +1758,7 @@ const boss = (() => {
   core.position.copy(B.home);
   B.stunHit = () => { B.stun = 6; B.eyeOpen = 0; audio.sfx('stun'); emit(B.eyeWorld, 30, 0xffd36b, 6, 0.8, 0.5); toast('蚀心失去平衡坠落了——快攻击！'); };
   return B;
-})();
+})(); S.boss = boss; // read by earlier modules
 function damageBoss(d) {
   boss.hp -= d; showDmg(boss.core.position.clone().setY(boss.core.position.y + 4), Math.round(d)); audio.sfx('hit');
   if (boss.hp <= 0 && boss.alive) { boss.alive = false; bossDefeated(); }
@@ -2648,4 +2652,4 @@ if (isTouch) { const obs = new MutationObserver(() => { const tc = $('#tc'); if 
 $('#loading').textContent = '正在准备画面……';
 (renderer.compileAsync ? renderer.compileAsync(scene, camera) : Promise.resolve()).catch(() => {}).finally(() => { $('#loading').textContent = '世界已生成'; });
 requestAnimationFrame(frame);
-window.__game = { T, dayNight, breakables, nearCols, houses, pm, crates, phys, perf, post: () => S.post, updatePuzzles, interactables, arrowsL: arrows, shootArrow, renderer, setQuality, sim: (n, dt) => { for (let i = 0; i < n; i++) { updatePlayer(dt); updateAbility(dt); pressed.clear(); } },  exitShrine, blocks, updraftsL: updrafts, P, Q, keys, pressed, cam, act, useAbility, openMenu, openCook, campfires, say, dlg,  enemies, SHRINES, enterShrine, completeShrine, boss, CROWN, startGame, terrainH };
+window.__game = { T, dayNight, breakables, nearCols, houses, pm, crates, phys: S.phys, perf, post: () => S.post, updatePuzzles, interactables, arrowsL: arrows, shootArrow, renderer, setQuality, sim: (n, dt) => { for (let i = 0; i < n; i++) { updatePlayer(dt); updateAbility(dt); pressed.clear(); } },  exitShrine, blocks, updraftsL: updrafts, P, Q, keys, pressed, cam, act, useAbility, openMenu, openCook, campfires, say, dlg,  enemies, SHRINES, enterShrine, completeShrine, boss, CROWN, startGame, terrainH };
