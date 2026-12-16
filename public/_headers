@@ -1,0 +1,4 @@
+# Cloudflare 静态资源的响应头（腾讯云 nginx 不读这个文件，那边的缓存规则在 tianzhou.inc 里）。
+# js/ 里的文件名带内容哈希，可以缓存一年；index.html 和 assets/*.json 没有哈希，用默认的每次回源校验。
+/js/*
+  Cache-Control: public, max-age=31536000, immutable

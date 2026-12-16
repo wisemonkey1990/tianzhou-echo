@@ -61,3 +61,17 @@ See [public/CREDITS.txt](public/CREDITS.txt):
 - Character rig, animations and village kit: Quaternius (CC0).
 - Rendering: three.js (MIT).
 - Physics: Rapier (Apache-2.0).
+
+## 部署
+
+线上地址：https://tianzhou.lightos.wiki/ ，部署在 Cloudflare，是一个只有静态资源的 Worker `tianzhou`，配置在 `cloudflare.config.ts`。
+
+```
+npm run build
+npx cf deploy ./dist --force
+```
+
+缓存头写在 `public/_headers`：`js/` 缓存一年 immutable，其余文件每次回源校验。
+部署后验收手机按钮：`node tests/touch.mjs --url=https://tianzhou.lightos.wiki/ --gpu`。
+
+旧地址 https://43.143.236.182/tianzhou/ 已于 2026-12-16 下线，现在 301 跳到新域名。存档放在浏览器的 localStorage 里，按域名隔离，旧地址上的进度不会自动带过来。
