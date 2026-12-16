@@ -28,7 +28,7 @@ function wishDir() {
   const fx = -Math.sin(cam.yaw), fz = -Math.cos(cam.yaw), rx = Math.cos(cam.yaw), rz = -Math.sin(cam.yaw);
   return { x: fx * my + rx * mx, z: fz * my + rz * mx, mag: Math.min(1, l), mx, my };
 }
-function insideHouse(p, pad = 0) { for (const h of houses) { const dx = p.x - h.x, dz = p.z - h.z, c = Math.cos(h.rot), sn = Math.sin(h.rot); if (Math.abs(dx * c - dz * sn) < h.W / 2 + pad && Math.abs(dx * sn + dz * c) < h.D / 2 + pad && p.y < h.y + h.H + 0.5) return h; } return null; }
+function insideHouse(p, margin = 0) { for (const h of houses) { const dx = p.x - h.x, dz = p.z - h.z, c = Math.cos(h.rot), sn = Math.sin(h.rot); if (Math.abs(dx * c - dz * sn) < h.W / 2 + margin && Math.abs(dx * sn + dz * c) < h.D / 2 + margin && p.y < h.y + h.H + 0.5) return h; } return null; }
 function headroom(x, y, z, h = 1.7) { for (const c of nearCols(x, z, 0.5)) { if (!c.house || !inFoot(c, x, z, 0.3)) continue; if (c.y0 < y + h && c.y1 > y + 0.05) return false; } return true; }
 function startClimb(kind, n, c) {
   if (P.st <= 1 || P.ex) return false;
@@ -64,8 +64,8 @@ function updatePlayer(dt) {
   P.bowCd -= dt;
   if (P.aim && act.shoot() && P.bowCd <= 0) { if (P.arrows > 0) { fn.shootArrow(); P.bowCd = 0.45; } else toast('没有箭了'); }
 
-  const S = P.state;
-  if (S === 'ground') {
+  const st = P.state;
+  if (st === 'ground') {
     if (act.roll()) { P.state = 'roll'; P.roll = 0.42; const l = Math.hypot(w.x, w.z); P.rollDir.set(l > 0.1 ? w.x / l : -Math.sin(P.yaw), 0, l > 0.1 ? w.z / l : -Math.cos(P.yaw)); P.hurtT = Math.max(P.hurtT, 0.35); audio.sfx('roll'); return; }
     let sp = 7.2;
     if (act.sprint() && w.mag > 0.2 && !P.ex && !P.aim) { sp = 11.5; P.sprinting = true; useStamina(16 * dt); }
@@ -96,14 +96,14 @@ function updatePlayer(dt) {
     if (up && up.top - P.pos.y > 4) { P.state = 'air'; P.vel.y = 12; audio.sfx('wind'); }
     if (P.pos.y < SEA - 0.9 && terrainH(P.pos.x, P.pos.z) < SEA - 1 && !S.inShrine) P.state = 'swim';
     P.safeT += dt; if (P.safeT > 1 && !g.col?.temp && Math.hypot(sgx, sgz) < 0.6 && P.pos.y > SEA + 0.5) { P.safeT = 0; P.lastSafe.copy(P.pos); }
-  } else if (S === 'roll') {
+  } else if (st === 'roll') {
     P.roll -= dt; const sp = 12 * (P.roll / 0.42 + 0.3);
     P.pos.x += P.rollDir.x * sp * dt; P.pos.z += P.rollDir.z * sp * dt; pushOut(P.pos, RAD, HEIGHT);
     const g = groundAt(P.pos.x, P.pos.z, P.pos.y); if (g.h < P.pos.y - 0.8) { P.state = 'air'; P.vel.set(P.rollDir.x * 6, 0, P.rollDir.z * 6); } else P.pos.y = g.h;
     if (P.roll <= 0) P.state = 'ground';
-  } else if (S === 'air' || S === 'glide') {
+  } else if (st === 'air' || st === 'glide') {
     P.airT += dt;
-    const glide = S === 'glide';
+    const glide = st === 'glide';
     if (glide) {
       const l = Math.hypot(w.x, w.z); const dx = l > 0.1 ? w.x : -Math.sin(P.yaw) * 0.6, dz = l > 0.1 ? w.z : -Math.cos(P.yaw) * 0.6;
       P.vel.x = lerp(P.vel.x, dx * 10, dt * 2.2); P.vel.z = lerp(P.vel.z, dz * 10, dt * 2.2);
@@ -129,7 +129,7 @@ function updatePlayer(dt) {
     const g = groundAt(P.pos.x, P.pos.z, P.pos.y - P.vel.y * dt);
     if (P.pos.y <= g.h && P.vel.y <= 0.5) { P.pos.y = g.h; if (glide) { P.state = 'ground'; P.vel.y = 0; P.landT = 0.12; footDust(P.pos, 6); } else land(); }
     if (P.pos.y < SEA - 0.9 && th < SEA - 1 && !S.inShrine) { P.state = 'swim'; P.vel.y = 0; audio.sfx('splash'); }
-  } else if (S === 'climb') {
+  } else if (st === 'climb') {
     const C = P.climb; const moving = Math.abs(w.my) + Math.abs(w.mx) > 0.1;
     useStamina((moving ? 9 : 2) * dt);
     let vUp = w.my * 2.8, vLat = w.mx * 2.6;
@@ -169,7 +169,7 @@ function updatePlayer(dt) {
       // another wall overrides
       pushOut(P.pos, RAD, HEIGHT);
     }
-  } else if (S === 'swim') {
+  } else if (st === 'swim') {
     let sp = 3.4; if (act.sprint() && !P.ex) { sp = 6.5; useStamina(22 * dt); }
     if (w.mag > 0.1) useStamina(1.5 * dt); else P.st = Math.min(P.maxSt, P.st + 4 * dt);
     P.vel.x = lerp(P.vel.x, w.x * sp, dt * 4); P.vel.z = lerp(P.vel.z, w.z * sp, dt * 4);
@@ -178,7 +178,7 @@ function updatePlayer(dt) {
     const g = groundAt(P.pos.x, P.pos.z, P.pos.y + 0.6);
     if (g.h > SEA - 1.3) { P.pos.y = Math.max(P.pos.y, g.h); P.state = 'ground'; }
     if (P.ex && P.st <= 0) { hurt(4, null, true); toast('体力耗尽，被冲回了岸边'); P.pos.copy(P.lastSafe); P.state = 'ground'; P.st = P.maxSt; P.ex = false; }
-  } else if (S === 'zip') {
+  } else if (st === 'zip') {
     const Z = P.zip; Z.t += dt;
     const d = Z.to.clone().sub(P.pos); const L = d.length();
     if (L < 0.9 || Z.t > 2.2) { zipArrive(Z); return; }

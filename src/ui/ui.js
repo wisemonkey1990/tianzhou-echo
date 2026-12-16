@@ -147,15 +147,15 @@ function renderMenu() {
 }
 let mapImg = null;
 function drawMap(cv) {
-  const x = cv.getContext('2d'), S = cv.width;
+  const x = cv.getContext('2d'), SZ = cv.width;
   if (!mapImg) {
     mapImg = document.createElement('canvas'); mapImg.width = mapImg.height = NP; const c = mapImg.getContext('2d'); const id = c.createImageData(NP, NP); const col = terrain.geometry.attributes.color.array;
     const lin = (v) => Math.round(255 * (v <= 0.0031308 ? v * 12.92 : 1.055 * Math.pow(v, 1 / 2.4) - 0.055));
     for (let k = 0; k < NP * NP; k++) { const h = HT[k]; const sh = k % NP > 0 ? clamp(1 + (HT[k] - HT[k - 1]) * 0.08, 0.7, 1.3) : 1; let r = lin(col[k * 3]) * sh, g = lin(col[k * 3 + 1]) * sh, b = lin(col[k * 3 + 2]) * sh; if (h < SEA) { const d = clamp(-h / 20, 0, 1); r = lerp(110, 30, d); g = lerp(190, 100, d); b = lerp(200, 140, d); } id.data.set([r, g, b, 255], k * 4); }
     c.putImageData(id, 0, 0);
   }
-  x.imageSmoothingEnabled = true; x.drawImage(mapImg, 0, 0, S, S);
-  const tp = (wx, wz) => [(wx + WH) / (WH * 2) * S, (wz + WH) / (WH * 2) * S];
+  x.imageSmoothingEnabled = true; x.drawImage(mapImg, 0, 0, SZ, SZ);
+  const tp = (wx, wz) => [(wx + WH) / (WH * 2) * SZ, (wz + WH) / (WH * 2) * SZ];
   x.font = '600 16px "Noto Sans SC",sans-serif'; x.textAlign = 'center';
   for (const m of markers) {
     const [px, py] = tp(m.x, m.z);
@@ -164,7 +164,7 @@ function drawMap(cv) {
     x.strokeText(sym, px, py + 6); x.fillText(sym, px, py + 6);
     if (m.type !== 'fire') { x.font = '13px "Noto Sans SC",sans-serif'; x.strokeText(m.label, px, py + 24); x.fillText(m.label, px, py + 24); x.font = '600 16px "Noto Sans SC",sans-serif'; }
   }
-  for (const i of islands) { const [px, py] = tp(i.x, i.z); x.strokeStyle = 'rgba(255,255,255,.6)'; x.setLineDash([4, 4]); x.beginPath(); x.arc(px, py, i.r / (WH * 2) * S, 0, 7); x.stroke(); x.setLineDash([]); }
+  for (const i of islands) { const [px, py] = tp(i.x, i.z); x.strokeStyle = 'rgba(255,255,255,.6)'; x.setLineDash([4, 4]); x.beginPath(); x.arc(px, py, i.r / (WH * 2) * SZ, 0, 7); x.stroke(); x.setLineDash([]); }
   const qt = questTarget(); if (qt) { const [px, py] = tp(qt.x, qt.z); x.fillStyle = '#ffd36b'; x.font = '700 22px sans-serif'; x.strokeText('★', px, py - 10); x.fillText('★', px, py - 10); }
   const pp = S.inShrine ? savedOutside : P.pos; const [px, py] = tp(pp.x, pp.z);
   x.save(); x.translate(px, py); x.rotate(-P.yaw); x.fillStyle = '#ff5a4a'; x.strokeStyle = '#fff'; x.lineWidth = 2; x.beginPath(); x.moveTo(0, -11); x.lineTo(7, 8); x.lineTo(0, 4); x.lineTo(-7, 8); x.closePath(); x.fill(); x.stroke(); x.restore();

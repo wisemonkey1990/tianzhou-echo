@@ -16,11 +16,14 @@ npm install
 npm run dev          # http://localhost:8123/index.html, hot reload
 npm run build        # production build in dist/ (static files, relative paths)
 npm run preview      # serve dist/ on http://localhost:8124
-npm test             # headless smoke test (uses an installed Chrome or Edge)
+npm test             # lint + desktop smoke test + touch test (uses an installed Chrome or Edge)
 npm test -- --dist   # same, against the production build
 ```
 
-`npm test` boots the game, plays through the key flows (new game, shrine, menus, cooking) and
+`tests/lint.mjs` fails if a local variable shadows a module import (a local `const S` once
+captured the shared-state reads `S.x` and froze the game on the first attack).
+`tests/touch.mjs` plays a phone (touch buttons, rotation) and a touchscreen laptop (mouse and
+touch switching). `npm test` boots the game, plays through the key flows (new game, attack and bow, shrine, menus, cooking) and
 compares a fingerprint of the generated world with `tests/fingerprint.json`. The world is built
 from a seeded random sequence, so a changed fingerprint means world generation changed. If that
 was intended, run `npm test -- --update` and commit the new fingerprint.
@@ -42,7 +45,7 @@ src/ui/               HUD rendering, menus, map
 src/render/           procedural models, glTF loading, skinned characters, village kit, post effects
 vendor/               three.js r170 + addons, Rapier (bundled copies)
 public/assets/        glTF models (JSON with embedded buffers)
-tests/                smoke test, screenshot helper
+tests/                lint, smoke and touch tests; perf, profile and screenshot helpers
 ```
 
 Modules are evaluated in the order `src/main.js` imports them, which is the order the world is
