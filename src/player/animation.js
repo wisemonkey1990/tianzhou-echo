@@ -34,7 +34,7 @@ function animatePlayer(dt) {
     _clR.crossVectors(_clU, _clN).normalize(); // across the slope
     _clM.makeBasis(_clR, _clU, _clN);
     r.quaternion.setFromRotationMatrix(_clM);
-    r.position.addScaledVector(_clN, 0.16);
+    r.position.addScaledVector(_clN, 0.26);
   } else {
     if (P.state === 'climb') { r.position.x += P.climb.nx * -0.05; r.position.z += P.climb.nz * -0.05; }
     r.rotation.set(0, P.yaw, 0);
@@ -127,9 +127,11 @@ function animatePlayer(dt) {
     const c = Math.sin(P.climbPh);
     // hang: body sways slightly toward the reaching hand
     pm.model.rotation.z = c * 0.08;
+    // on a slope/dome the body lies closer to the surface than on a vertical wall, so limbs reach less inward
+    const surf = P.climb.kind !== 'col';
     for (const sd of [-1, 1]) { const L = sd < 0 ? 'L' : 'R'; const k = c * sd;
-      aimBone(B['upper_arm' + L], rootDir(sd * 0.4, 0.35 + Math.max(0, k) * 0.9, -0.55)); aimBone(B['forearm' + L], rootDir(sd * 0.1, 0.6 + k * 0.5, -0.5 + Math.max(0, -k) * 0.3));
-      aimBone(B['thigh' + L], rootDir(sd * 0.25, -0.6 - k * 0.55, -0.75)); aimBone(B['shin' + L], rootDir(0, -1, 0.3 + Math.max(0, -k) * 0.4)); }
+      aimBone(B['upper_arm' + L], rootDir(sd * 0.4, 0.35 + Math.max(0, k) * 0.9, surf ? -0.18 : -0.55)); aimBone(B['forearm' + L], rootDir(sd * 0.1, 0.6 + k * 0.5, (surf ? -0.1 : -0.5) + Math.max(0, -k) * (surf ? 0.1 : 0.3)));
+      aimBone(B['thigh' + L], rootDir(sd * 0.25, -0.6 - k * 0.55, surf ? -0.35 : -0.75)); aimBone(B['shin' + L], rootDir(0, -1, (surf ? 0.42 : 0.3) + Math.max(0, -k) * 0.36)); }
     worldRot(B.head, rootDir(1, 0, 0), -0.35);
   }
   // breathing on the chest when idle
