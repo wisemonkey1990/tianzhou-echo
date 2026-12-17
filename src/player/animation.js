@@ -5,6 +5,7 @@ import { S, angDiff, clamp, lerp } from '../core/util.js';
 import { P, dlg } from '../core/state.js';
 import { audio } from '../core/audio.js';
 import { groundAt } from '../world/colliders.js';
+import { terrainGrad } from '../world/terrain.js';
 import { WEAPONS, owl, pm, setSwordModel, swordToBack, swordToHand } from './player.js';
 import { footDust } from './locomotion.js';
 import { promptTarget } from '../ui/ui.js';
@@ -21,11 +22,24 @@ function spring(key, target, dt, k = 170, c = 22) {
 // gait table: clip, game speed at which it plays 1:1, metres travelled per clip cycle
 const GAIT = [['Walk_Loop', 1.6, 1.5], ['Jog_Fwd_Loop', 4.2, 3.7], ['Sprint_Loop', 9.5, 5.2]];
 const UP = new THREE.Vector3(0, 1, 0), _rq = new THREE.Quaternion(), _d = new THREE.Vector3();
+const _clN = new THREE.Vector3(), _clU = new THREE.Vector3(), _clR = new THREE.Vector3(), _clM = new THREE.Matrix4();
 const rootDir = (x, y, z) => _d.set(x, y, z).applyQuaternion(pm.root.getWorldQuaternion(_rq)).clone();
 function animatePlayer(dt) {
   S.animT += dt; const r = pm.root; r.position.copy(P.pos);
-  if (P.state === 'climb') { r.position.x += P.climb.nx * (P.climb.kind === 'terrain' ? 0.25 : -0.05); r.position.z += P.climb.nz * (P.climb.kind === 'terrain' ? 0.25 : -0.05); }
-  r.rotation.y = P.yaw;
+  if (P.state === 'climb' && P.climb.kind === 'terrain') {
+    // lie flat on the slope: +Y follows the uphill tangent, -Z faces into the rock, +X stays along the contour
+    const [gx, gz] = terrainGrad(P.pos.x, P.pos.z), sl = Math.max(0.01, Math.hypot(gx, gz));
+    const inv = 1 / Math.sqrt(1 + sl * sl);
+    _clN.set(-gx * inv, inv, -gz * inv); // outward surface normal
+    _clU.set((gx / sl) * inv, sl * inv, (gz / sl) * inv); // uphill tangent
+    _clR.crossVectors(_clU, _clN).normalize(); // across the slope
+    _clM.makeBasis(_clR, _clU, _clN);
+    r.quaternion.setFromRotationMatrix(_clM);
+    r.position.addScaledVector(_clN, 0.16);
+  } else {
+    if (P.state === 'climb') { r.position.x += P.climb.nx * -0.05; r.position.z += P.climb.nz * -0.05; }
+    r.rotation.set(0, P.yaw, 0);
+  }
   setSwordModel(P.weapon, P.gear[P.weapon]?.fuse);
   const sp = Math.hypot(P.vel.x, P.vel.z);
   P.gSp = lerp(P.gSp ?? 0, P.state === 'ground' ? sp : 0, Math.min(1, dt * 10));

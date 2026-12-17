@@ -162,8 +162,7 @@ function updatePlayer(dt) {
       const [g2x, g2z] = terrainGrad(P.pos.x, P.pos.z), s2 = Math.hypot(g2x, g2z);
       if (s2 < 0.95) { P.state = 'ground'; P.climb = null; return; }
       C.nx = -g2x / s2; C.nz = -g2z / s2; // outward (downhill) normal of the slope
-      const ty = (dx && !boost) ? Math.atan2(-dx, -dz) : Math.atan2(C.nx, C.nz);
-      P.yaw += angDiff(P.yaw, ty) * Math.min(1, dt * 12);
+      P.yaw = Math.atan2(C.nx, C.nz); // always face the slope while climbing, never turn with movement
     } else {
       const c = C.c;
       if (c.dead) { P.state = 'air'; P.climb = null; return; }
