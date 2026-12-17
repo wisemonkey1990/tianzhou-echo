@@ -380,6 +380,42 @@ try {
   });
   for (const [k, name] of [['clock', 'the HUD shows the time'], ['rain', 'rain falls and the sky closes in'], ['rainHud', 'the HUD names the weather'], ['noCatch', 'dry grass will not catch in rain'], ['rainPiece', 'the music turns to the rain piece'], ['fxOff', 'weather effects can be turned off'], ['fxOn', '…and on again'], ['sliders', 'music and effects volume sliders'], ['clear', 'the rain stops'], ['catches', 'grass catches again once it is dry'], ['storm', 'a storm darkens the sky and changes the music'], ['boltFoe', 'lightning hurts a foe where it lands'], ['boltMesh', 'the bolt shows'], ['boltHero', 'lightning hurts the hero next to it'], ['boltGone', 'the bolt goes again'], ['snow', 'snow falls as flakes'], ['forecast', 'the map shows the forecast'], ['pin', 'a tap on the map puts a pin'], ['unpin', 'a tap on a pin removes it'], ['zoom', 'the map zooms in'], ['zoomPin', 'the zoomed map is centred on the hero'], ['compass', 'pins show on the compass'], ['saved', 'pins and the weather clock survive save and load']]) check('stage 4: ' + name, !!st4[k], JSON.stringify(st4));
 
+  // poses: knees bend forward when walking, and toward the rock (never backwards) when climbing a mountainside
+  const kn = await page.evaluate(() => {
+    const g = window.__game, P = g.P, B = g.pm.B, V = P.pos.constructor, out = { walk: [], climb: [] };
+    const save = { pos: P.pos.clone(), yaw: P.yaw, state: P.state };
+    // how far each knee sits off the hip-to-foot line, along dir: > 0 means the knee points that way
+    const bend = (dir) => ['L', 'R'].map((L) => {
+      const h = B['thigh' + L].getWorldPosition(new V()), k = B['shin' + L].getWorldPosition(new V()), f = B['foot' + L].getWorldPosition(new V());
+      const ax = f.sub(h).normalize(), o = k.sub(h); o.addScaledVector(ax, -o.dot(ax)); return o.dot(dir);
+    });
+    const fwd = () => new V(0, 0, -1).applyQuaternion(g.pm.root.getWorldQuaternion(g.pm.root.quaternion.clone()));
+    // walking on the spot at jog speed
+    P.state = 'ground'; P.climb = null;
+    for (let i = 0; i < 90; i++) { P.vel.set(-Math.sin(P.yaw) * 4, 0, -Math.cos(P.yaw) * 4); g.animatePlayer(1 / 60); g.pm.root.updateMatrixWorld(true); if (i >= 30) out.walk.push(...bend(fwd())); }
+    // climbing: the steepest slope near the start
+    const grad = (x, z) => [(g.terrainH(x + 0.3, z) - g.terrainH(x - 0.3, z)) / 0.6, (g.terrainH(x, z + 0.3) - g.terrainH(x, z - 0.3)) / 0.6];
+    let best = null;
+    for (let x = -300; x <= 300 && !(best && best.s > 2); x += 6) for (let z = -300; z <= 300; z += 6) { const [gx, gz] = grad(save.pos.x + x, save.pos.z + z), s = Math.hypot(gx, gz); if (s > 1.3 && (!best || s > best.s)) best = { x: save.pos.x + x, z: save.pos.z + z, s }; }
+    out.found = !!best;
+    if (best) {
+      const [gx, gz] = grad(best.x, best.z), s = Math.hypot(gx, gz);
+      P.pos.set(best.x, g.terrainH(best.x, best.z), best.z); P.vel.set(0, 0, 0);
+      P.state = 'climb'; P.climb = { kind: 'terrain', nx: -gx / s, nz: -gz / s, c: null }; P.yaw = Math.atan2(-gx, -gz);
+      for (let i = 0; i < 90; i++) {
+        P.pos.x += (gx / s) * 0.012; P.pos.z += (gz / s) * 0.012; P.pos.y = g.terrainH(P.pos.x, P.pos.z); // creep uphill so the hands and feet take turns
+        g.animatePlayer(1 / 60); g.pm.root.updateMatrixWorld(true);
+        const [hx, hz] = grad(P.pos.x, P.pos.z), N = new V(-hx, 1, -hz).normalize(); // outward normal of the rock
+        if (i >= 30) out.climb.push(...bend(N.negate()));
+      }
+    }
+    P.state = save.state === 'climb' ? 'ground' : save.state; P.climb = null; P.pos.copy(save.pos); P.yaw = save.yaw; P.vel.set(0, 0, 0);
+    const r = (a) => a.length ? [Math.min(...a), Math.max(...a)].map((v) => +v.toFixed(3)) : null;
+    return { found: out.found, walk: r(out.walk), climb: r(out.climb) };
+  });
+  check('walking: knees bend forward', kn.walk && kn.walk[0] > -0.03 && kn.walk[1] > 0.03, JSON.stringify(kn));
+  check('climbing a slope: knees bend toward the rock, not backwards', kn.found && kn.climb && kn.climb[0] > 0 && kn.climb[1] > 0.05, JSON.stringify(kn));
+
   // save format v2: an old v1 save loads, is rewritten as v2, and the v1 copy stays as a backup
   const sv = await page.evaluate(() => {
     const g = window.__game, P = g.P;

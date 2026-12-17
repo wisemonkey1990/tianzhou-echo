@@ -141,14 +141,15 @@ function animatePlayer(dt) {
     // on a slope/dome the body lies closer to the surface than on a vertical wall, so limbs reach less inward
     const surf = P.climb.kind !== 'col', cw = Math.min(1, Math.max(0, spring('climbw', 1, dt, 90, 16)));
     if (surf) {
-      // hands and feet are planted on the actual surface, reaching in turn (diagonal pairs), the elbows and knees bending outwards
+      // hands and feet are planted on the actual surface, reaching in turn (diagonal pairs). Elbows bend out to the sides;
+      // knees bend forward, i.e. toward the rock (-normal, the body faces into the slope), splayed a little to the sides
       const ph = P.climbPh, Cc = P.climb;
       const spot = (up, lat, lift, off) => { _ip.copy(P.pos).addScaledVector(_clU, up).addScaledVector(_clR, lat); _ip.y = climbH(Cc, _ip.x, _ip.z); return _ip.addScaledVector(_clN, off + lift); };
       for (const sd of [-1, 1]) { const L = sd < 0 ? 'L' : 'R';
         const sh = Math.sin(ph + (sd > 0 ? 0 : Math.PI)), sf = Math.sin(ph + (sd > 0 ? Math.PI : 0));
         _pole.copy(_clR).multiplyScalar(sd * 0.8).addScaledVector(_clN, 0.3).addScaledVector(_clU, -0.2);
         limbIK(B['upper_arm' + L], B['forearm' + L], B['hand' + L], spot(1.58 + 0.26 * sh, 0.3 * sd, 0.1 * Math.max(0, sh), 0.2), _pole, cw);
-        _pole.copy(_clN).multiplyScalar(0.8).addScaledVector(_clR, sd * 0.4);
+        _pole.copy(_clN).multiplyScalar(-0.7).addScaledVector(_clR, sd * 0.55);
         limbIK(B['thigh' + L], B['shin' + L], B['foot' + L], spot(0.12 + 0.24 * sf, 0.17 * sd, 0.1 * Math.max(0, sf), 0.28), _pole, cw);
       }
     } else {
