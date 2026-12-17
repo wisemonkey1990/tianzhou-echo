@@ -1,12 +1,12 @@
 // 天轴回响 — original open-world adventure. All content original.
 import * as THREE from 'three';
-import { aimBone, worldRot } from '../render/skinned.js';
+import { aimBone, limbIK, worldRot } from '../render/skinned.js';
 import { S, angDiff, clamp, lerp } from '../core/util.js';
 import { P, dlg } from '../core/state.js';
 import { audio } from '../core/audio.js';
 import { groundAt } from '../world/colliders.js';
 import { WEAPONS, owl, pm, setSwordModel, swordToBack, swordToHand } from './player.js';
-import { climbGrad, footDust } from './locomotion.js';
+import { climbGrad, climbH, footDust } from './locomotion.js';
 import { promptTarget } from '../ui/ui.js';
 
 // ---------- animation ----------
@@ -21,11 +21,13 @@ function spring(key, target, dt, k = 170, c = 22) {
 // gait table: clip, game speed at which it plays 1:1, metres travelled per clip cycle
 const GAIT = [['Walk_Loop', 1.6, 1.5], ['Jog_Fwd_Loop', 4.2, 3.7], ['Sprint_Loop', 9.5, 5.2]];
 const UP = new THREE.Vector3(0, 1, 0), _rq = new THREE.Quaternion(), _d = new THREE.Vector3();
-const _clN = new THREE.Vector3(), _clU = new THREE.Vector3(), _clR = new THREE.Vector3(), _clM = new THREE.Matrix4();
+const _pole = new THREE.Vector3(), _ip = new THREE.Vector3(), _tq = new THREE.Quaternion(), _clN = new THREE.Vector3(), _clU = new THREE.Vector3(), _clR = new THREE.Vector3(), _clM = new THREE.Matrix4();
 const rootDir = (x, y, z) => _d.set(x, y, z).applyQuaternion(pm.root.getWorldQuaternion(_rq)).clone();
 function animatePlayer(dt) {
   S.animT += dt; const r = pm.root; r.position.copy(P.pos);
-  if (P.state === 'climb' && (P.climb.kind === 'terrain' || P.climb.kind === 'dome')) {
+  const surfClimb = P.state === 'climb' && (P.climb.kind === 'terrain' || P.climb.kind === 'dome');
+  let off = 0;
+  if (surfClimb) {
     // lie flat on the slope: +Y follows the uphill tangent, -Z faces into the rock, +X stays along the contour
     const [gx, gz] = climbGrad(P.climb, P.pos.x, P.pos.z), sl = Math.max(0.01, Math.hypot(gx, gz));
     const inv = 1 / Math.sqrt(1 + sl * sl);
@@ -33,12 +35,16 @@ function animatePlayer(dt) {
     _clU.set((gx / sl) * inv, sl * inv, (gz / sl) * inv); // uphill tangent
     _clR.crossVectors(_clU, _clN).normalize(); // across the slope
     _clM.makeBasis(_clR, _clU, _clN);
-    r.quaternion.setFromRotationMatrix(_clM);
-    r.position.addScaledVector(_clN, 0.26);
+    _tq.setFromRotationMatrix(_clM); off = 0.26;
   } else {
     if (P.state === 'climb') { r.position.x += P.climb.nx * -0.05; r.position.z += P.climb.nz * -0.05; }
-    r.rotation.set(0, P.yaw, 0);
+    _tq.setFromAxisAngle(UP, P.yaw);
   }
+  // ease into and out of the climbing pose instead of snapping the body upright or flat
+  if (surfClimb) P.qBlendT = 0.45; else P.qBlendT = Math.max(0, (P.qBlendT || 0) - dt);
+  if (P.qBlendT > 0) r.quaternion.slerp(_tq, Math.min(1, dt * 11)); else r.quaternion.copy(_tq);
+  P.clOff = lerp(P.clOff || 0, off, Math.min(1, dt * 11));
+  if (P.clOff > 0.002) r.position.addScaledVector(_clN, P.clOff);
   setSwordModel(P.weapon, P.gear[P.weapon]?.fuse);
   const sp = Math.hypot(P.vel.x, P.vel.z);
   P.gSp = lerp(P.gSp ?? 0, P.state === 'ground' ? sp : 0, Math.min(1, dt * 10));
@@ -82,16 +88,20 @@ function animatePlayer(dt) {
   }
   // --- action overrides ---
   let atk = false;
+  // upper/lower body layering: while moving, the legs keep their gait and the arms/torso play the action on top;
+  // standing still, the whole-body clip (footwork, lunge) plays as before
+  const moveK = clamp(gs / 2.2, 0, 1);
+  const layer = (name, tt, rate) => { T[name] = { w: 1 - moveK, t: tt, rate }; if (pm.anim.ch.actions[name + '_U']) T[name + '_U'] = { w: 1, t: tt, rate };
+    for (const n in T) if (T[n] && n !== name && n !== name + '_U') T[n].w *= moveK; };
   if (P.atkT > 0) {
     atk = true;
     const w = WEAPONS[P.weapon]; const k = clamp(1 - P.atkT / (0.42 / w.spd), 0, 1);
-    if (P.combo === 1) T.Punch_Cross = { w: 1, t: 0.1 + k * 0.6, rate: 30 };
-    else T.Sword_Attack = { w: 1, t: (P.combo === 2 ? 0.25 : 0.35) + k * 0.75, rate: 30 };
-    for (const n in T) if (n !== 'Sword_Attack' && n !== 'Punch_Cross') T[n].w *= 0.0;
+    if (P.combo === 1) layer('Punch_Cross', 0.1 + k * 0.6, 30);
+    else layer('Sword_Attack', (P.combo === 2 ? 0.25 : 0.35) + k * 0.75, 30);
   }
   if (P.crouchT > 0 && st === 'ground') { const k = 1 - P.crouchT / 0.45; for (const n in T) T[n].w = 0; T.PickUp_Table = { w: 1, t: k * 0.8, rate: 25 }; }
   P.landT = Math.max(0, (P.landT || 0) - dt); P.crouchT = Math.max(0, (P.crouchT || 0) - dt);
-  if (P.aim && st !== 'swim') { for (const n in T) if (st !== 'ground' || n === 'Idle_Loop') T[n].w *= 0.3; T.Spell_Simple_Idle_Loop = { w: 1, t: S.animT % 2.08 }; }
+  if (P.aim && st !== 'swim') { if (st === 'ground') layer('Spell_Simple_Idle_Loop', S.animT % 2.08, 14); else { for (const n in T) if (T[n] && n === 'Idle_Loop') T[n].w *= 0.3; T.Spell_Simple_Idle_Loop = { w: 1, t: S.animT % 2.08 }; } }
   P.pushT = Math.max(0, (P.pushT || 0) - dt);
   if (P.pushT > 0 && st === 'ground' && !atk) { for (const n in T) T[n].w *= 0.15; T.Push_Loop = { w: 1, u: (P.gait || 0) }; }
   if (P.sit) { for (const n in T) T[n].w = 0; T.Sitting_Idle_Loop = { w: 1, t: S.animT % 1.66 }; }
@@ -101,9 +111,10 @@ function animatePlayer(dt) {
   const B = pm.B;
   // body lean from acceleration / speed, bank into turns
   const turn = angDiff(P.prevYaw ?? P.yaw, P.yaw) / Math.max(dt, 1e-3); P.prevYaw = P.yaw;
-  const leanF = st === 'ground' ? clamp(acc * 0.012, -0.12, 0.14) : st === 'glide' ? 0.15 : 0;
+  const leanF = st === 'ground' ? clamp(acc * 0.015, -0.17, 0.17) : st === 'glide' ? 0.15 : 0;
   const bank = st === 'ground' ? clamp(-turn * 0.035 * Math.min(1, gs / 6), -0.22, 0.22) : st === 'glide' ? clamp(-turn * 0.09, -0.45, 0.45) : 0;
-  pm.model.rotation.x = spring('lean', -leanF, dt, 80, 14); pm.model.rotation.z = spring('bank', bank, dt, 60, 12);
+  const flinch = clamp((P.hurtT - 0.55) / 0.35, 0, 1); // knocked back for the first moments after a hit
+  pm.model.rotation.x = spring('lean', -leanF + flinch * 0.34, dt, flinch > 0 ? 220 : 80, 14); pm.model.rotation.z = spring('bank', bank, dt, 60, 12);
   // ground contact on slopes: drop the body onto the lower foot
   let drop = 0;
   if (st === 'ground') {
@@ -111,7 +122,7 @@ function animatePlayer(dt) {
     const gL = groundAt(P.pos.x - cy * 0.1, P.pos.z + sy * 0.1, P.pos.y + 0.5).h - P.pos.y, gR = groundAt(P.pos.x + cy * 0.1, P.pos.z - sy * 0.1, P.pos.y + 0.5).h - P.pos.y;
     drop = clamp(Math.min(gL, gR, 0), -0.25, 0);
   }
-  pm.model.position.y = spring('drop', drop + (st === 'swim' ? -0.35 : 0), dt, 120, 20);
+  pm.model.position.y = spring('drop', drop + (st === 'swim' ? -0.35 : 0) - 0.2 * clamp((P.landT || 0) / 0.35, 0, 1), dt, 120, 20); // landing absorbs into the knees
   if (st === 'glide') {
     for (const sd of [-1, 1]) { const L = sd < 0 ? 'L' : 'R';
       aimBone(B['upper_arm' + L], rootDir(sd * 0.25, 1, 0.05)); aimBone(B['forearm' + L], rootDir(sd * 0.08, 1, 0)); }
@@ -128,12 +139,26 @@ function animatePlayer(dt) {
     // hang: body sways slightly toward the reaching hand
     pm.model.rotation.z = c * 0.08;
     // on a slope/dome the body lies closer to the surface than on a vertical wall, so limbs reach less inward
-    const surf = P.climb.kind !== 'col';
-    for (const sd of [-1, 1]) { const L = sd < 0 ? 'L' : 'R'; const k = c * sd;
-      aimBone(B['upper_arm' + L], rootDir(sd * 0.4, 0.35 + Math.max(0, k) * 0.9, surf ? -0.18 : -0.55)); aimBone(B['forearm' + L], rootDir(sd * 0.1, 0.6 + k * 0.5, (surf ? -0.1 : -0.5) + Math.max(0, -k) * (surf ? 0.1 : 0.3)));
-      aimBone(B['thigh' + L], rootDir(sd * 0.25, -0.6 - k * 0.55, surf ? -0.35 : -0.75)); aimBone(B['shin' + L], rootDir(0, -1, (surf ? 0.42 : 0.3) + Math.max(0, -k) * 0.36)); }
-    worldRot(B.head, rootDir(1, 0, 0), -0.35);
+    const surf = P.climb.kind !== 'col', cw = Math.min(1, Math.max(0, spring('climbw', 1, dt, 90, 16)));
+    if (surf) {
+      // hands and feet are planted on the actual surface, reaching in turn (diagonal pairs), the elbows and knees bending outwards
+      const ph = P.climbPh, Cc = P.climb;
+      const spot = (up, lat, lift, off) => { _ip.copy(P.pos).addScaledVector(_clU, up).addScaledVector(_clR, lat); _ip.y = climbH(Cc, _ip.x, _ip.z); return _ip.addScaledVector(_clN, off + lift); };
+      for (const sd of [-1, 1]) { const L = sd < 0 ? 'L' : 'R';
+        const sh = Math.sin(ph + (sd > 0 ? 0 : Math.PI)), sf = Math.sin(ph + (sd > 0 ? Math.PI : 0));
+        _pole.copy(_clR).multiplyScalar(sd * 0.8).addScaledVector(_clN, 0.3).addScaledVector(_clU, -0.2);
+        limbIK(B['upper_arm' + L], B['forearm' + L], B['hand' + L], spot(1.58 + 0.26 * sh, 0.3 * sd, 0.1 * Math.max(0, sh), 0.2), _pole, cw);
+        _pole.copy(_clN).multiplyScalar(0.8).addScaledVector(_clR, sd * 0.4);
+        limbIK(B['thigh' + L], B['shin' + L], B['foot' + L], spot(0.12 + 0.24 * sf, 0.17 * sd, 0.1 * Math.max(0, sf), 0.28), _pole, cw);
+      }
+    } else {
+      for (const sd of [-1, 1]) { const L = sd < 0 ? 'L' : 'R'; const k = c * sd;
+      aimBone(B['upper_arm' + L], rootDir(sd * 0.4, 0.35 + Math.max(0, k) * 0.9, surf ? -0.18 : -0.55), cw); aimBone(B['forearm' + L], rootDir(sd * 0.1, 0.6 + k * 0.5, (surf ? -0.1 : -0.5) + Math.max(0, -k) * (surf ? 0.1 : 0.3)), cw);
+      aimBone(B['thigh' + L], rootDir(sd * 0.25, -0.6 - k * 0.55, surf ? -0.35 : -0.75), cw); aimBone(B['shin' + L], rootDir(0, -1, (surf ? 0.42 : 0.3) + Math.max(0, -k) * 0.36), cw); }
+    }
+    worldRot(B.head, rootDir(1, 0, 0), -0.35 * cw);
   }
+  if (st !== 'climb') { const o = (SPR.climbw ||= { x: 0, v: 0 }); o.x = 0; o.v = 0; }
   // breathing on the chest when idle
   if (st === 'ground' && gs < 0.5) worldRot(B.spine003, rootDir(1, 0, 0), Math.sin(S.animT * 1.9) * 0.02);
   // head: look at the interactable in front of us

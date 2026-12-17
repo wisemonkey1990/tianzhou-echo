@@ -248,4 +248,4 @@ function hurt(n, from, env = false) {
   if (P.hp <= 0) { P.hp = 0; fn.die(); }
 }
 
-export { G, climbGrad, hurt, footDust, updatePlayer, wishDir };
+export { G, climbGrad, climbH, hurt, footDust, updatePlayer, wishDir };

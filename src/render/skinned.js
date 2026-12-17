@@ -161,6 +161,21 @@ export function aimBone(b, dir, w = 1) {
   b.parent.getWorldQuaternion(_q3).invert();
   b.quaternion.copy(_q3.multiply(_q2));
 }
+// two-bone IK: swing a limb (upper, lower, end bone) so its end reaches the world point T; the middle joint bends towards
+// the world direction `pole`. Used to plant hands and feet on a slope.
+const _ia = new THREE.Vector3(), _ib = new THREE.Vector3(), _ic = new THREE.Vector3(), _id2 = new THREE.Vector3(), _ip = new THREE.Vector3(), _in = new THREE.Vector3(), _ie = new THREE.Vector3();
+export function limbIK(up, lo, end, T, pole, w = 1) {
+  up.getWorldPosition(_ia); lo.getWorldPosition(_ib); end.getWorldPosition(_ic);
+  const l1 = _ia.distanceTo(_ib), l2 = _ib.distanceTo(_ic);
+  _id2.copy(T).sub(_ia); let d = _id2.length(); if (d < 1e-4) return;
+  _id2.divideScalar(d); d = Math.min(Math.max(d, Math.abs(l1 - l2) + 0.02), l1 + l2 - 0.005);
+  _ip.copy(pole); _ip.addScaledVector(_id2, -_ip.dot(_id2)); if (_ip.lengthSq() < 1e-6) return; _ip.normalize();
+  const x = (l1 * l1 - l2 * l2 + d * d) / (2 * d), h = Math.sqrt(Math.max(0, l1 * l1 - x * x));
+  _in.copy(_ia).addScaledVector(_id2, x).addScaledVector(_ip, h); // the new elbow / knee
+  _ie.copy(_ia).addScaledVector(_id2, d);
+  aimBone(up, _id2.copy(_in).sub(_ia), w);
+  aimBone(lo, _id2.copy(_ie).sub(_in), w);
+}
 // extra rotation of a bone about a world axis
 export function worldRot(b, axis, ang) {
   if (!ang) return;
@@ -170,20 +185,29 @@ export function worldRot(b, axis, ang) {
 // weight-blended clip driver with manual clip time (lets us sync gait phase to ground speed)
 export class ClipBlend {
   constructor(ch) {
-    this.ch = ch; this.w = {}; this.on = new Set();
+    this.ch = ch; this.w = {}; this.on = new Set(); this.ov = new Set();
     // rest pose: bones a clip doesn't animate get reset to this every frame, so procedural tweaks never accumulate
     this.rest = Object.values(ch.bones).map((b) => [b, b.quaternion.clone(), b.position.clone()]);
+    // upper-body-only copies ("Name_U") of some clips: they only drive the spine and up, so the legs keep walking underneath
+    const UPPER = /^DEF-(spine|neck|head|shoulder|upper_arm|forearm|hand)/;
+    for (const name of ['Sword_Attack', 'Punch_Cross', 'Spell_Simple_Idle_Loop']) {
+      const src = ch.actions[name]?.getClip(); if (!src) continue;
+      const tr = src.tracks.filter((t) => UPPER.test(t.name));
+      if (tr.length) { const c = new THREE.AnimationClip(name + '_U', src.duration, tr.map((t) => t.clone())); ch.actions[name + '_U'] = ch.mixer.clipAction(c); this.ov.add(name + '_U'); }
+    }
   }
   ensure(n) { const a = this.ch.actions[n]; if (!this.on.has(n)) { a.reset(); a.setLoop(THREE.LoopRepeat, Infinity); a.timeScale = 0; a.setEffectiveWeight(0); a.play(); this.on.add(n); this.w[n] = 0; } return a; }
-  // targets: {name: {w, t (seconds) | u (0..1 normalised)}}
+  // targets: {name: {w, t (seconds) | u (0..1 normalised)}}. Overlay clips (Name_U) sit on top: w is how much of the
+  // upper body they own (1 = fully), whatever the base clips are doing.
   apply(targets, dt, rate = 10) {
     for (const n of Object.keys(targets)) this.ensure(n);
     let sum = 0;
-    for (const n of this.on) { const tg = targets[n] ? targets[n].w : 0; this.w[n] += (tg - this.w[n]) * Math.min(1, dt * (targets[n] && targets[n].rate || rate)); if (this.w[n] < 0.002 && tg === 0) this.w[n] = 0; sum += this.w[n]; }
+    for (const n of this.on) { const tg = targets[n] ? targets[n].w : 0; this.w[n] += (tg - this.w[n]) * Math.min(1, dt * (targets[n] && targets[n].rate || rate)); if (this.w[n] < 0.002 && tg === 0) this.w[n] = 0; if (!this.ov.has(n)) sum += this.w[n]; }
     for (const n of this.on) {
       const a = this.ch.actions[n], d = a.getClip().duration, tg = targets[n];
       if (tg) a.time = tg.u != null ? ((tg.u % 1) + 1) % 1 * d : Math.min(d - 1e-3, Math.max(0, tg.t));
-      a.setEffectiveWeight(sum > 0 ? this.w[n] / sum : 0);
+      // three.js averages the actions that animate a bone by weight, so an overlay of weight x/(1-x) ends up owning a share x
+      a.setEffectiveWeight(this.ov.has(n) ? this.w[n] / Math.max(1 - Math.min(this.w[n], 0.999), 1e-3) : sum > 0 ? this.w[n] / sum : 0);
     }
     for (const [b, q, p] of this.rest) { b.quaternion.copy(q); b.position.copy(p); }
     this.ch.mixer.update(0);
