@@ -45,7 +45,7 @@ function renderHUD2() {
   const wh = `${P.weapon}|${g?.dur}|${g?.fuse}|${P.atkBuff > 0}|${P.arrows}|${P.inv.cryst}|${af}|${af ? P.inv[af] : 0}`;
   if ($('#weapon')._h !== wh) { $('#weapon')._h = wh;
     const low = !unbreakable(P.weapon) && g && g.dur <= maxDur(P.weapon, g) * 0.2;
-    $('#weapon').innerHTML = `<b>${wp.name}${g?.fuse ? ` + ${FUSE[g.fuse].name}` : ''}</b><br>攻击 ${weaponDmg(P.weapon, g)}　${unbreakable(P.weapon) ? '耐久 ∞' : `<span style="${low ? 'color:#ff8a5c' : ''}">耐久 ${g?.dur ?? 0}/${maxDur(P.weapon, g)}</span>`}${P.atkBuff > 0 ? ' <span style="color:#ff8a5c">▲ 火椒之力</span>' : ''}<br>箭 × ${P.arrows}${af ? `（${FUSE[af].name}箭 ×${P.inv[af] || 0}）` : ''}　雾晶 × ${P.inv.cryst}`; }
+    $('#weapon').innerHTML = `<div class="wname"><b>${wp.name}${g?.fuse ? ` + ${FUSE[g.fuse].name}` : ''}</b></div><div class="wrow"><span>攻击 ${weaponDmg(P.weapon, g)}</span>${unbreakable(P.weapon) ? '<span>耐久 ∞</span>' : `<span class="${low ? 'low' : ''}">耐久 ${g?.dur ?? 0}/${maxDur(P.weapon, g)}</span>`}${P.atkBuff > 0 ? '<span class="buff">▲ 火椒之力</span>' : ''}</div><div class="wrow"><span>箭 × ${P.arrows}${af ? `（${FUSE[af].name}箭 ×${P.inv[af] || 0}）` : ''}</span><span>雾晶 × ${P.inv.cryst}</span></div>`; }
   // abilities
   const icons = ['<svg viewBox="0 0 24 24" fill="none" stroke="#9ff0ff" stroke-width="2"><path d="M4 20 L18 6"/><circle cx="19" cy="5" r="2.5"/><path d="M4 20 l3-1 -2-2z" fill="#9ff0ff"/></svg>', '<svg viewBox="0 0 24 24" fill="none" stroke="#9ff0ff" stroke-width="2"><path d="M3 15 L12 19 L21 15 L12 11Z"/><path d="M3 15 v-4 L12 7 L21 11 v4"/></svg>', '<svg viewBox="0 0 24 24" fill="none" stroke="#baffd8" stroke-width="2"><path d="M6 20 C4 14 10 12 8 6"/><path d="M12 21 C10 15 16 12 14 4"/><path d="M18 20 C16 14 20 12 19 8"/></svg>', '<svg viewBox="0 0 24 24" fill="none" stroke="#baffd8" stroke-width="2"><rect x="3" y="13" width="10" height="5" rx="1"/><rect x="11" y="6" width="10" height="5" rx="1"/><circle cx="12" cy="12" r="1.6" fill="#baffd8"/></svg>'];
   const ak = P.abil.map((a) => +a).join('') + P.sel;
@@ -58,8 +58,9 @@ function renderHUD2() {
   if (!S.inShrine) for (const m of Q.pins) { const d = Math.hypot(m.x - P.pos.x, m.z - P.pos.z); if (d > 600 || d < 3) continue; items.push({ t: '●', a: Math.atan2(m.x - P.pos.x, -(m.z - P.pos.z)), c: 'mk', col: PIN_COL[m.c] }); }
   const heading = Math.atan2(-Math.sin(cam.yaw), Math.cos(cam.yaw)) ; // facing angle measured from north (−z) clockwise
   const hd = heading;
-  const W = $('#compass').clientWidth;
-  $('#compass').innerHTML = items.map((it) => { const d = angDiff(hd, it.a); if (Math.abs(d) > 1.4) return ''; return `<span class="${it.c}" style="left:${W / 2 + d / 1.4 * W / 2}px${it.col ? ';color:' + it.col : ''}">${it.t}</span>`; }).join('');
+  const cEl = $('#compass'), W = cEl.clientWidth;
+  const cHtml = items.map((it) => { const d = angDiff(hd, it.a); if (Math.abs(d) > 1.4) return ''; return `<span class="${it.c}" style="left:${Math.round(W / 2 + d / 1.4 * W / 2)}px${it.col ? ';color:' + it.col : ''}">${it.t}</span>`; }).join('');
+  if (cEl._h !== cHtml) { cEl._h = cHtml; cEl.innerHTML = cHtml; }
   // quest
   const qh = questText(); if ($('#quest')._h !== qh) { $('#quest')._h = qh; $('#quest').innerHTML = qh; }
 }
@@ -127,12 +128,13 @@ function renderMenu() {
   $('#mtabs').querySelectorAll('button').forEach((b) => (b.onclick = () => { menuTab = b.dataset.t; renderMenu(); }));
   const B = $('#mbody');
   if (menuTab === 'inv') {
-    B.innerHTML = `<h2>料理</h2><div class="grid" id="fl">${P.foods.length ? P.foods.map((f, i) => `<button class="item" data-i="${i}"><b>${f.name}</b><small>${f.desc}</small></button>`).join('') : '<div style="opacity:.6">还没有料理。在篝火旁按 E 烹饪。</div>'}</div>
-    <h2 style="margin-top:22px">食材与素材</h2><div class="grid" id="il">${Object.keys(P.inv).filter((k) => P.inv[k] > 0).map((k) => `<button class="item" data-k="${k}"><b>${ITEMS[k].name} ×${P.inv[k]}</b><small>${ITEMS[k].desc}${ITEMS[k].food ? '（点击生吃）' : ''}</small></button>`).join('') || '<div style="opacity:.6">空空如也</div>'}</div>
-    <h2 style="margin-top:22px">武器</h2><div class="grid" id="wl">${P.weapons.map((w) => { const g = P.gear[w]; return `<button class="item ${w === P.weapon ? 'sel' : ''}" data-w="${w}"><b>${WEAPONS[w].name}${g?.fuse ? ` + ${FUSE[g.fuse].name}` : ''}</b><small>攻击 ${weaponDmg(w, g)} · ${WEAPONS[w].spd < 1 ? '沉重' : WEAPONS[w].spd > 1 ? '轻快' : '均衡'} · ${unbreakable(w) ? '不会损坏' : `耐久 ${g?.dur ?? 0}/${maxDur(w, g)}`}${w === P.weapon ? ' · 已装备' : ''}<br>${WEAPONS[w].desc}</small></button>`; }).join('')}</div>
-    <h2 style="margin-top:22px">熔铸：把素材装到 ${WEAPONS[P.weapon].name} 上</h2><div class="grid" id="fz">${P.gear[P.weapon]?.fuse ? `<button class="item" data-un="1"><b>拆下 ${FUSE[P.gear[P.weapon].fuse].name}</b><small>素材会损坏，换别的素材前要先拆下</small></button>` : Object.keys(FUSE).filter((k) => P.inv[k] > 0).map((k) => `<button class="item" data-f="${k}"><b>${FUSE[k].name} ×${P.inv[k]}</b><small>攻击 +${FUSE[k].dmg}${FUSE[k].dur && !unbreakable(P.weapon) ? ` · 耐久 +${FUSE[k].dur}` : ''} · ${FUSE[k].tip}</small></button>`).join('') || '<div style="opacity:.6">没有能熔铸的素材。雾傀角、雾晶、赤焰椒、霜莲、金叶草都可以。</div>'}</div>
-    <h2 style="margin-top:22px">箭头素材（瞄准时按 X 切换）</h2><div class="grid" id="af">${[null, ...ARROW_FUSE].map((k) => `<button class="item ${P.arrowFuse === k ? 'sel' : ''}" data-a="${k || ''}"><b>${k ? `${FUSE[k].name}箭 ×${P.inv[k] || 0}` : '普通箭'}</b><small>${k ? `每支箭用掉一个${FUSE[k].name}，${FUSE[k].tip}` : '不用素材'}</small></button>`).join('')}</div>
-    <div style="margin-top:16px;opacity:.75">生命 ${P.hp / 4} / ${P.maxHp / 4} 心 · 精力上限 ${P.maxSt}</div>`;
+    const IC = { apple: '果', mush: '菌', gold: '草', pepper: '椒', lotus: '莲', cryst: '晶', horn: '角' };
+    B.innerHTML = `<h2>料理</h2><div class="grid" id="fl">${P.foods.length ? P.foods.map((f, i) => `<button class="item" data-i="${i}" data-ic="膳"><b>${f.name}</b><small>${f.desc}</small></button>`).join('') : '<div class="empty">还没有料理。在篝火旁按 E 烹饪。</div>'}</div>
+    <h2>食材与素材</h2><div class="grid" id="il">${Object.keys(P.inv).filter((k) => P.inv[k] > 0).map((k) => `<button class="item" data-k="${k}" data-ic="${IC[k] || '材'}"><b>${ITEMS[k].name} ×${P.inv[k]}</b><small>${ITEMS[k].desc}${ITEMS[k].food ? '（点击生吃）' : ''}</small></button>`).join('') || '<div class="empty">空空如也</div>'}</div>
+    <h2>武器</h2><div class="grid" id="wl">${P.weapons.map((w) => { const g = P.gear[w]; return `<button class="item ${w === P.weapon ? 'sel' : ''}" data-w="${w}" data-ic="剑"><b>${WEAPONS[w].name}${g?.fuse ? ` + ${FUSE[g.fuse].name}` : ''}</b><small>攻击 ${weaponDmg(w, g)} · ${WEAPONS[w].spd < 1 ? '沉重' : WEAPONS[w].spd > 1 ? '轻快' : '均衡'} · ${unbreakable(w) ? '不会损坏' : `耐久 ${g?.dur ?? 0}/${maxDur(w, g)}`}${w === P.weapon ? ' · 已装备' : ''}<br>${WEAPONS[w].desc}</small></button>`; }).join('')}</div>
+    <h2>熔铸：把素材装到 ${WEAPONS[P.weapon].name} 上</h2><div class="grid" id="fz">${P.gear[P.weapon]?.fuse ? `<button class="item" data-un="1" data-ic="拆"><b>拆下 ${FUSE[P.gear[P.weapon].fuse].name}</b><small>素材会损坏，换别的素材前要先拆下</small></button>` : Object.keys(FUSE).filter((k) => P.inv[k] > 0).map((k) => `<button class="item" data-f="${k}" data-ic="${IC[k] || '材'}"><b>${FUSE[k].name} ×${P.inv[k]}</b><small>攻击 +${FUSE[k].dmg}${FUSE[k].dur && !unbreakable(P.weapon) ? ` · 耐久 +${FUSE[k].dur}` : ''} · ${FUSE[k].tip}</small></button>`).join('') || '<div class="empty">没有能熔铸的素材。雾傀角、雾晶、赤焰椒、霜莲、金叶草都可以。</div>'}</div>
+    <h2>箭头素材（瞄准时按 X 切换）</h2><div class="grid" id="af">${[null, ...ARROW_FUSE].map((k) => `<button class="item ${P.arrowFuse === k ? 'sel' : ''}" data-a="${k || ''}" data-ic="箭"><b>${k ? `${FUSE[k].name}箭 ×${P.inv[k] || 0}` : '普通箭'}</b><small>${k ? `每支箭用掉一个${FUSE[k].name}，${FUSE[k].tip}` : '不用素材'}</small></button>`).join('')}</div>
+    <div style="margin-top:14px;opacity:.75;font-size:13px">生命 ${P.hp / 4} / ${P.maxHp / 4} 心 · 精力上限 ${P.maxSt}</div>`;
     B.querySelectorAll('#fl .item').forEach((b) => (b.onclick = () => { eatFood(+b.dataset.i); renderMenu(); }));
     B.querySelectorAll('#il .item').forEach((b) => (b.onclick = () => { eatRaw(b.dataset.k); renderMenu(); }));
     B.querySelectorAll('#wl .item').forEach((b) => (b.onclick = () => { P.weapon = b.dataset.w; audio.sfx('tick'); renderMenu(); }));
@@ -144,8 +146,8 @@ function renderMenu() {
     }));
     B.querySelectorAll('#af .item').forEach((b) => (b.onclick = () => { P.arrowFuse = b.dataset.a || null; audio.sfx('tick'); renderMenu(); }));
   } else if (menuTab === 'map') {
-    B.innerHTML = `<div class="maptools">${PIN_COL.map((c, i) => `<button class="pc ${pinCol === i ? 'on' : ''}" data-pc="${i}" style="color:${c}" aria-label="标记颜色 ${i + 1}">●</button>`).join('')}<span>点地图放标记，点标记移除（${Q.pins.length}/${PIN_MAX}）</span><button class="btn" id="mzoom">${mapZoom > 1 ? '全图' : '放大'}</button>${Q.pins.length ? '<button class="btn" id="mclr">清除标记</button>' : ''}</div>
-    <canvas id="mapc" width="720" height="720"></canvas><div class="wxline">${fn.wxInfo?.() || ''}</div><div style="margin-top:6px;opacity:.7;font-size:14px">◇ 未完成的试炼　◆ 已完成　▲ 风塔 / 遗迹　⚑ 营寨　● 地裂　◎ 人物　✸ 首领　🔥 篝火　★ 当前目标　<span style="color:${PIN_COL[pinCol]}">●</span> 你的标记</div>`;
+    B.innerHTML = `<div class="mapwrap"><div class="mapside"><div class="maptools">${PIN_COL.map((c, i) => `<button class="pc ${pinCol === i ? 'on' : ''}" data-pc="${i}" style="color:${c}" aria-label="标记颜色 ${i + 1}">●</button>`).join('')}<span>点地图放标记，点标记移除（${Q.pins.length}/${PIN_MAX}）</span><button class="btn" id="mzoom">${mapZoom > 1 ? '全图' : '放大'}</button>${Q.pins.length ? '<button class="btn" id="mclr">清除标记</button>' : ''}</div>
+    <div class="wxline">${fn.wxInfo?.() || ''}</div><div class="legend">◇ 未完成的试炼　◆ 已完成<br>▲ 风塔 / 遗迹　⚑ 营寨　● 地裂<br>◎ 人物　✸ 首领　🔥 篝火　★ 当前目标<br><span style="color:${PIN_COL[pinCol]}">●</span> 你的标记</div></div><canvas id="mapc" width="720" height="720"></canvas></div>`;
     drawMap($('#mapc'));
     B.querySelectorAll('[data-pc]').forEach((b) => (b.onclick = () => { pinCol = +b.dataset.pc; audio.sfx('tick'); renderMenu(); }));
     $('#mzoom').onclick = () => { mapZoom = mapZoom > 1 ? 1 : 3; audio.sfx('tick'); renderMenu(); };
@@ -166,13 +168,20 @@ function renderMenu() {
     <div><b>地脉暗层</b><br>从地裂跃入地下，唤醒萤根驱散黑暗（${Q.roots.filter(Boolean).length} / ${ROOTS.length}）。</div>${fn.sideLog?.() || ''}</div>`;
     fn.sideBind?.(B);
   } else {
-    B.innerHTML = `<h2>暂停</h2><div class="row"><button class="btn" id="mres">继续游戏</button><button class="btn" id="msave">保存游戏</button>${S.inShrine ? `<button class="btn" id="mexit">${S.inShrine.dark ? '回到地面' : '离开试炼'}</button>` : ''}<button class="btn" id="mstuck">回到上一个安全点</button>${isTouch ? '<button class="btn" id="mrot">切换横屏</button>' : ''}<button class="btn" id="mquit">保存并回到标题</button></div>
-    <div class="row">视角灵敏度 <input type="range" id="sens" min="0.0008" max="0.006" step="0.0002" value="${cam.sens}"></div>
-    <div class="row">音量 <input type="range" id="vol" min="0" max="1" step="0.05" value="${audio.vol}"></div>
-    <div class="row">音乐 <input type="range" id="mvol" min="0" max="1" step="0.05" value="${audio.music}">　音效 <input type="range" id="fvol" min="0" max="1" step="0.05" value="${audio.fx}"></div>
-    <div class="row">天气效果 <button class="btn ${S.wxFx !== false ? 'sel' : ''}" data-wf="1">显示雨雪</button><button class="btn ${S.wxFx === false ? 'sel' : ''}" data-wf="0">只留声音</button></div>
-    <div class="row">画质 <button class="btn ${S.quality === 'low' ? 'sel' : ''}" data-q="low">流畅</button><button class="btn ${S.quality === 'high' ? 'sel' : ''}" data-q="high">精美</button></div>
-    <h2 style="margin-top:18px;font-size:22px">操作</h2>${$('#keyhelp').innerHTML}${isTouch ? '<p>触屏：左侧拖动移动，摇杆拖出圈外即冲刺；右侧滑动转视角，双击右侧翻滚；右下大键攻击，周围小键为跳跃、能力、弓，靠近可交互物体时出现「交」键；右上 ☰ 展开背包、地图等。</p>' : ''}`;
+    B.innerHTML = `<div class="sgrid">
+      <div class="scard"><h3>暂停</h3><div class="act"><button class="btn" id="mres">继续游戏</button><button class="btn" id="msave">保存游戏</button>${S.inShrine ? `<button class="btn" id="mexit">${S.inShrine.dark ? '回到地面' : '离开试炼'}</button>` : ''}<button class="btn" id="mstuck">回到上一个安全点</button>${isTouch ? '<button class="btn" id="mrot">切换横屏</button>' : ''}<button class="btn danger wide" id="mquit">保存并回到标题</button></div></div>
+      <div class="scard"><h3>控制与声音</h3>
+        <div class="srow"><label>视角灵敏度</label><input type="range" id="sens" min="0.0008" max="0.006" step="0.0002" value="${cam.sens}"></div>
+        <div class="srow"><label>音量</label><input type="range" id="vol" min="0" max="1" step="0.05" value="${audio.vol}"></div>
+        <div class="srow"><label>音乐</label><input type="range" id="mvol" min="0" max="1" step="0.05" value="${audio.music}"></div>
+        <div class="srow"><label>音效</label><input type="range" id="fvol" min="0" max="1" step="0.05" value="${audio.fx}"></div>
+      </div>
+      <div class="scard"><h3>显示</h3>
+        <div class="srow"><label>天气效果</label><div class="seg"><button class="btn ${S.wxFx !== false ? 'sel' : ''}" data-wf="1">显示雨雪</button><button class="btn ${S.wxFx === false ? 'sel' : ''}" data-wf="0">只留声音</button></div></div>
+        <div class="srow"><label>画质</label><div class="seg"><button class="btn ${S.quality === 'low' ? 'sel' : ''}" data-q="low">流畅</button><button class="btn ${S.quality === 'high' ? 'sel' : ''}" data-q="high">精美</button></div></div>
+      </div>
+      <div class="scard" style="grid-column:1/-1"><h3>操作</h3><details class="keys-wrap"><summary>查看键位与${isTouch ? '触屏' : '手柄'}说明</summary>${$('#keyhelp').innerHTML}${isTouch ? '<p class="touchnote">触屏：左侧拖动移动，摇杆拖出圈外即冲刺；右侧滑动转视角，双击右侧翻滚；右下大键攻击，周围小键为跳跃、能力、弓，靠近可交互物体时出现「交」键；左上图标可切换能力；右上 ☰ 展开背包、地图等。</p>' : ''}</details></div>
+    </div>`;
     $('#mres').onclick = closePanels; $('#msave').onclick = () => { fn.saveGame(); toast('已保存'); };
     if ($('#mexit')) $('#mexit').onclick = () => { closePanels(); exitShrine(); };
     if ($('#mrot')) $('#mrot').onclick = () => { toggleLandscape(); closePanels(); };

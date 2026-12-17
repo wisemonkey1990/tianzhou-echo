@@ -44,7 +44,8 @@ function openCook(cf) { curFire = cf; cookSel = []; $('#cook').classList.remove(
 function renderCook() {
   $('#cookpot').innerHTML = cookSel.length ? cookSel.map((k) => `<span>${ITEMS[k].name}</span>`).join('') : '<span style="opacity:.5">锅里还是空的</span>';
   const avail = Object.keys(P.inv).filter((k) => P.inv[k] - cookSel.filter((s) => s === k).length > 0);
-  $('#cookinv').innerHTML = avail.length ? avail.map((k) => `<button class="item" data-k="${k}"><b>${ITEMS[k].name} ×${P.inv[k] - cookSel.filter((s) => s === k).length}</b><small>${ITEMS[k].desc}</small></button>`).join('') : '<div>没有食材了。去野外采集红果、林菌、金叶草吧。</div>';
+  const IC = { apple: '果', mush: '菌', gold: '草', pepper: '椒', lotus: '莲', cryst: '晶', horn: '角' };
+  $('#cookinv').innerHTML = avail.length ? avail.map((k) => `<button class="item" data-k="${k}" data-ic="${IC[k] || '材'}"><b>${ITEMS[k].name} ×${P.inv[k] - cookSel.filter((s) => s === k).length}</b><small>${ITEMS[k].desc}</small></button>`).join('') : '<div class="empty">没有食材了。去野外采集红果、林菌、金叶草吧。</div>';
   $('#cookinv').querySelectorAll('.item').forEach((b) => (b.onclick = () => { if (cookSel.length < 5) { cookSel.push(b.dataset.k); audio.sfx('tick'); renderCook(); } }));
 }
 $('#cookgo').onclick = () => { const r = cookResult(cookSel); if (!r) return; cookSel.forEach((k) => P.inv[k]--); cookSel = []; P.foods.push(r); audio.sfx('cook'); toast(`做好了「${r.name}」：${r.desc}`); emit(new THREE.Vector3(curFire.x, curFire.y + 1, curFire.z), 30, 0xffd36b, 3, 1, 0.4, -2); renderCook(); };

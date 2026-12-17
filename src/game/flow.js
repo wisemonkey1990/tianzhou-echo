@@ -63,7 +63,7 @@ function startGame(fresh) {
 }
 $('#bnew').onclick = () => startGame(true);
 $('#bcont').onclick = () => startGame(false);
-$('#bkeys').onclick = () => { const t = $('#title .menu'); if ($('#tkeys')) { $('#tkeys').remove(); return; } const d = document.createElement('div'); d.id = 'tkeys'; d.style.cssText = 'margin-top:18px;max-width:640px;background:rgba(0,0,0,.5);padding:16px;border-radius:12px;text-align:left'; d.innerHTML = $('#keyhelp').innerHTML; t.after(d); };
+$('#bkeys').onclick = () => { if ($('#tkeys')) { $('#tkeys').remove(); return; } const d = document.createElement('div'); d.id = 'tkeys'; d.setAttribute('role', 'dialog'); d.innerHTML = `<button class="close" type="button" aria-label="关闭">✕</button><h3>操作说明</h3>${$('#keyhelp').innerHTML}`; d.querySelector('.close').onclick = () => d.remove(); $('#title').appendChild(d); };
 if (hasSave()) $('#bcont').classList.remove('hide');
 
 export { startGame, owlHint };
