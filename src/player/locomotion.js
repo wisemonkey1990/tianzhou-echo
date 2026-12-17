@@ -80,7 +80,8 @@ function updatePlayer(dt) {
     const nx = P.pos.x + P.vel.x * dt, nz = P.pos.z + P.vel.z * dt;
     const [gx, gz] = terrainGrad(nx, nz), sl = Math.hypot(gx, gz);
     const onTerrain = groundAt(P.pos.x, P.pos.z, P.pos.y).col === null;
-    if (onTerrain && sl > 1.15 && w.mag > 0.3 && (gx * w.x + gz * w.z) / sl / w.mag > 0.45) {
+    if (onTerrain && sl > 1.15 && w.mag > 0.3 && (gx * w.x + gz * w.z) / sl / w.mag > -0.15) {
+      // any approach except straight downhill can grab the slope and start climbing
       P.tclimbT = (P.tclimbT || 0) + dt;
       if (P.tclimbT > 0.12 && startClimb('terrain', new THREE.Vector3(-gx, 0, -gz).normalize(), null)) return;
       P.vel.x *= 0.1; P.vel.z *= 0.1;
@@ -129,7 +130,7 @@ function updatePlayer(dt) {
     const th = terrainH(P.pos.x, P.pos.z);
     if (th > P.pos.y + 0.3) {
       const [gx, gz] = terrainGrad(P.pos.x, P.pos.z);
-      if (Math.hypot(gx, gz) > 1.1 && (w.x * gx + w.z * gz) > 0.1 && startClimb('terrain', new THREE.Vector3(-gx, 0, -gz).normalize(), null)) { P.pos.y = th; return; }
+      if (Math.hypot(gx, gz) > 1.1 && w.mag > 0.1 && startClimb('terrain', new THREE.Vector3(-gx, 0, -gz).normalize(), null)) { P.pos.y = th; return; }
     }
     const g = groundAt(P.pos.x, P.pos.z, P.pos.y - P.vel.y * dt);
     if (P.pos.y <= g.h && P.vel.y <= 0.5) { P.pos.y = g.h; if (glide) { P.state = 'ground'; P.vel.y = 0; P.landT = 0.12; footDust(P.pos, 6); } else land(); }
@@ -139,27 +140,41 @@ function updatePlayer(dt) {
     useStamina((moving ? 9 : 2) * dt * (outsideWx() ? climbCost(S.wx.rain, S.wx.snow || S.wx.dust) : 1)); // wet rock is slippery
     let vUp = w.my * 2.8, vLat = w.mx * 2.6;
     if (act.jump() && P.st > 5) { P.climbBoost = 0.3; useStamina(18); audio.sfx('jump'); }
-    if (P.climbBoost > 0) { P.climbBoost -= dt; vUp = 9; }
+    const boost = P.climbBoost > 0;
+    if (boost) { P.climbBoost -= dt; vUp = 9; }
     if (act.roll() || P.st <= 0 || P.ex) { P.state = 'air'; P.vel.set(C.nx * 3, 0, C.nz * 3); P.climb = null; return; }
     const tx = C.nz, tz = -C.nx; // tangent (right when facing wall)
     if (C.kind === 'terrain') {
-      const [gx, gz] = terrainGrad(P.pos.x, P.pos.z); const sl = Math.max(1, Math.hypot(gx, gz));
-      P.pos.x += (-C.nx * vUp / sl - tx * vLat) * dt; P.pos.z += (-C.nz * vUp / sl - tz * vLat) * dt;
+      // free climbing: movement follows the camera-relative stick/keys in any direction along the slope
+      const wl = Math.hypot(w.x, w.z);
+      let dx = 0, dz = 0;
+      if (wl > 0.05) { dx = w.x / wl; dz = w.z / wl; }
+      else if (boost) { const [gx0, gz0] = terrainGrad(P.pos.x, P.pos.z); const l0 = Math.hypot(gx0, gz0) || 1; dx = -gx0 / l0; dz = -gz0 / l0; }
+      if (dx || dz) {
+        const [gx, gz] = terrainGrad(P.pos.x, P.pos.z);
+        const along = gx * dx + gz * dz; // rise per horizontal metre in the travel direction
+        const spd = (boost ? 7.5 : 2.8) * Math.min(1, Math.max(wl, boost ? 1 : 0));
+        const hs = spd / Math.sqrt(1 + along * along); // constant speed along the slope surface
+        P.pos.x += dx * hs * dt; P.pos.z += dz * hs * dt;
+      }
       pushOut(P.pos, RAD, HEIGHT);
       P.pos.y = terrainH(P.pos.x, P.pos.z);
       const [g2x, g2z] = terrainGrad(P.pos.x, P.pos.z), s2 = Math.hypot(g2x, g2z);
       if (s2 < 0.95) { P.state = 'ground'; P.climb = null; return; }
-      C.nx = lerp(C.nx, -g2x / s2, 0.2); C.nz = lerp(C.nz, -g2z / s2, 0.2); const l = Math.hypot(C.nx, C.nz); C.nx /= l; C.nz /= l;
-      P.yaw = Math.atan2(C.nx, C.nz);
+      C.nx = -g2x / s2; C.nz = -g2z / s2; // outward (downhill) normal of the slope
+      const ty = (dx && !boost) ? Math.atan2(-dx, -dz) : Math.atan2(C.nx, C.nz);
+      P.yaw += angDiff(P.yaw, ty) * Math.min(1, dt * 12);
     } else {
       const c = C.c;
       if (c.dead) { P.state = 'air'; P.climb = null; return; }
+      const rightX = Math.cos(cam.yaw), rightZ = -Math.sin(cam.yaw); // screen right in world space
+      const lat = vLat * ((tx * rightX + tz * rightZ) >= 0 ? 1 : -1);
       P.pos.y += vUp * dt;
       if (c.t === 'cyl') {
-        const ang = Math.atan2(P.pos.z - c.z, P.pos.x - c.x) + (vLat * dt) / (c.r + RAD) * -1;
+        const ang = Math.atan2(P.pos.z - c.z, P.pos.x - c.x) - (lat * dt) / (c.r + RAD);
         P.pos.x = c.x + Math.cos(ang) * (c.r + RAD); P.pos.z = c.z + Math.sin(ang) * (c.r + RAD); C.nx = Math.cos(ang); C.nz = Math.sin(ang);
       } else {
-        P.pos.x -= tx * vLat * dt; P.pos.z -= tz * vLat * dt;
+        P.pos.x += tx * lat * dt; P.pos.z += tz * lat * dt;
         P.pos.x = C.nx ? (C.nx > 0 ? c.x1 + RAD : c.x0 - RAD) : clamp(P.pos.x, c.x0 + 0.1, c.x1 - 0.1);
         P.pos.z = C.nz ? (C.nz > 0 ? c.z1 + RAD : c.z0 - RAD) : clamp(P.pos.z, c.z0 + 0.1, c.z1 - 0.1);
       }
