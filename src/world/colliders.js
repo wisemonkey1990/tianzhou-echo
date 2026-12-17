@@ -26,10 +26,10 @@ function groundAt(x, z, y, pad = 0.25) {
   for (const c of nearCols(x, z, 1)) { if (c.noStand || !inFoot(c, x, z, pad)) continue; if (c.y1 <= y + 0.7 && c.y1 > g) { g = c.y1; col = c; } }
   return { h: g, col };
 }
-function pushOut(p, rad, height) {
+function pushOut(p, rad, height, skip = null) {
   let wall = null;
   for (const c of nearCols(p.x, p.z, rad + 1)) {
-    if (c.y1 <= p.y + 0.55 || c.y0 >= p.y + height) continue;
+    if (c === skip || c.y1 <= p.y + 0.55 || c.y0 >= p.y + height) continue;
     if (c.t === 'box') {
       const cx = clamp(p.x, c.x0, c.x1), cz = clamp(p.z, c.z0, c.z1); let dx = p.x - cx, dz = p.z - cz; const d = Math.hypot(dx, dz);
       if (d >= rad) continue;

@@ -5,9 +5,8 @@ import { S, angDiff, clamp, lerp } from '../core/util.js';
 import { P, dlg } from '../core/state.js';
 import { audio } from '../core/audio.js';
 import { groundAt } from '../world/colliders.js';
-import { terrainGrad } from '../world/terrain.js';
 import { WEAPONS, owl, pm, setSwordModel, swordToBack, swordToHand } from './player.js';
-import { footDust } from './locomotion.js';
+import { climbGrad, footDust } from './locomotion.js';
 import { promptTarget } from '../ui/ui.js';
 
 // ---------- animation ----------
@@ -26,9 +25,9 @@ const _clN = new THREE.Vector3(), _clU = new THREE.Vector3(), _clR = new THREE.V
 const rootDir = (x, y, z) => _d.set(x, y, z).applyQuaternion(pm.root.getWorldQuaternion(_rq)).clone();
 function animatePlayer(dt) {
   S.animT += dt; const r = pm.root; r.position.copy(P.pos);
-  if (P.state === 'climb' && P.climb.kind === 'terrain') {
+  if (P.state === 'climb' && (P.climb.kind === 'terrain' || P.climb.kind === 'dome')) {
     // lie flat on the slope: +Y follows the uphill tangent, -Z faces into the rock, +X stays along the contour
-    const [gx, gz] = terrainGrad(P.pos.x, P.pos.z), sl = Math.max(0.01, Math.hypot(gx, gz));
+    const [gx, gz] = climbGrad(P.climb, P.pos.x, P.pos.z), sl = Math.max(0.01, Math.hypot(gx, gz));
     const inv = 1 / Math.sqrt(1 + sl * sl);
     _clN.set(-gx * inv, inv, -gz * inv); // outward surface normal
     _clU.set((gx / sl) * inv, sl * inv, (gz / sl) * inv); // uphill tangent

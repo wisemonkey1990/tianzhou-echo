@@ -69,7 +69,8 @@ function canPlace(x, z) { if (Math.hypot(x, z) > 430) return false; for (const f
   const RG2 = rockGeo(11); RG2.scale(1.25, 0.7, 1.05);
   mk(RG2, rockM, rocks.filter((r, i) => i % 2), (t, p, e, s, c) => { p.set(t.x, t.y + t.s * 0.02, t.z); e.set(0, t.s * 5, 0); s.set(t.s * 1.1, t.s * 0.9, t.s); c.setHSL(0.08, 0.05, 0.58 + rand() * 0.14); });
   mk(RG, rockM, rocks.filter((r, i) => !(i % 2)), (t, p, e, s, c) => { p.set(t.x, t.y + t.s * 0.05, t.z); e.set(0, t.s * 3, 0); s.set(t.s * 1.2, t.s * 0.85, t.s); c.setHSL(0.08, 0.06, 0.55 + rand() * 0.15); });
-  for (const r of rocks) if (r.s > 2) addCol({ t: 'cyl', x: r.x, z: r.z, r: r.s * 0.95, y0: r.y - 2, y1: r.y + r.s * 0.95 });
+  // big boulders: the cylinder only blocks; climbing follows the dome shape (player/locomotion.js domeH), not a vertical wall
+  for (const r of rocks) if (r.s > 2) addCol({ t: 'cyl', x: r.x, z: r.z, r: r.s * 0.95, y0: r.y - 2, y1: r.y + r.s * 0.95, climb: false, dome: { R: r.s * 1.15, H: r.s * 0.8, y: r.y } });
 }
 
 export { trees, leafSun, outlineMeshes, windU };

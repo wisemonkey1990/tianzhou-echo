@@ -33,6 +33,18 @@ function wishDir() {
 }
 function insideHouse(p, margin = 0) { for (const h of houses) { const dx = p.x - h.x, dz = p.z - h.z, c = Math.cos(h.rot), sn = Math.sin(h.rot); if (Math.abs(dx * c - dz * sn) < h.W / 2 + margin && Math.abs(dx * sn + dz * c) < h.D / 2 + margin && p.y < h.y + h.H + 0.5) return h; } return null; }
 function headroom(x, y, z, h = 1.7) { for (const c of nearCols(x, z, 0.5)) { if (!c.house || !inFoot(c, x, z, 0.3)) continue; if (c.y0 < y + h && c.y1 > y + 0.05) return false; } return true; }
+// the surface being climbed: terrain, or a boulder's dome (a half ellipsoid over its collider)
+function domeH(c, x, z) { const D = c.dome, q = 1 - ((x - c.x) ** 2 + (z - c.z) ** 2) / (D.R * D.R); return Math.max(terrainH(x, z), D.y + D.H * Math.sqrt(Math.max(0, q))); }
+function climbH(C, x, z) { return C.kind === 'dome' ? domeH(C.c, x, z) : terrainH(x, z); }
+function climbGrad(C, x, z) { if (C.kind !== 'dome') return terrainGrad(x, z); const e = 0.3; return [(domeH(C.c, x + e, z) - domeH(C.c, x - e, z)) / (2 * e), (domeH(C.c, x, z + e) - domeH(C.c, x, z - e)) / (2 * e)]; }
+// step onto a boulder: put the hero on its dome just inside the rim, facing it
+function startDome(c, nx, nz) {
+  const D = c.dome, d = Math.hypot(P.pos.x - c.x, P.pos.z - c.z) || 1, k = Math.min(d, D.R * 0.9) / d;
+  const x = c.x + (P.pos.x - c.x) * k, z = c.z + (P.pos.z - c.z) * k, h = domeH(c, x, z);
+  if (h - P.pos.y < 0.6) return false; // low enough to step over / stand on
+  if (!startClimb('dome', new THREE.Vector3(nx, 0, nz), c)) return false;
+  P.pos.set(x, h, z); return true;
+}
 function startClimb(kind, n, c) {
   if (P.st <= 1 || P.ex) return false;
   if (c && c.house && insideHouse(P.pos, -0.05)) return false; // no climbing house walls from the inside
@@ -89,7 +101,7 @@ function updatePlayer(dt) {
     P.pos.x += P.vel.x * dt; P.pos.z += P.vel.z * dt;
     const wall = pushOut(P.pos, RAD, HEIGHT);
     if (!wall) P.climbT = 0;
-    if (wall && wall.c.climb && (w.x * -wall.nx + w.z * -wall.nz) > 0.6) { P.climbT += dt * 2; if (P.climbT > 0.2 && startClimb('col', new THREE.Vector3(wall.nx, 0, wall.nz), wall.c)) return; }
+    if (wall && (wall.c.climb || wall.c.dome) && (w.x * -wall.nx + w.z * -wall.nz) > 0.6) { P.climbT += dt * 2; if (P.climbT > 0.2 && (wall.c.dome ? startDome(wall.c, wall.nx, wall.nz) : startClimb('col', new THREE.Vector3(wall.nx, 0, wall.nz), wall.c))) return; }
     const g = groundAt(P.pos.x, P.pos.z, P.pos.y);
     // slide down very steep terrain
     const [sgx, sgz] = terrainGrad(P.pos.x, P.pos.z);
@@ -126,7 +138,7 @@ function updatePlayer(dt) {
     }
     P.pos.addScaledVector(P.vel, dt);
     const wall = pushOut(P.pos, RAD, HEIGHT);
-    if (wall && wall.c.climb && (w.x * -wall.nx + w.z * -wall.nz) > 0.5 && P.vel.y < 7) { if (startClimb('col', new THREE.Vector3(wall.nx, 0, wall.nz), wall.c)) return; }
+    if (wall && (wall.c.climb || wall.c.dome) && (w.x * -wall.nx + w.z * -wall.nz) > 0.5 && P.vel.y < 7) { if (wall.c.dome ? startDome(wall.c, wall.nx, wall.nz) : startClimb('col', new THREE.Vector3(wall.nx, 0, wall.nz), wall.c)) return; }
     const th = terrainH(P.pos.x, P.pos.z);
     if (th > P.pos.y + 0.3) {
       const [gx, gz] = terrainGrad(P.pos.x, P.pos.z);
@@ -144,23 +156,27 @@ function updatePlayer(dt) {
     if (boost) { P.climbBoost -= dt; vUp = 9; }
     if (act.roll() || P.st <= 0 || P.ex) { P.state = 'air'; P.vel.set(C.nx * 3, 0, C.nz * 3); P.climb = null; return; }
     const tx = C.nz, tz = -C.nx; // tangent (right when facing wall)
-    if (C.kind === 'terrain') {
-      // free climbing: movement follows the camera-relative stick/keys in any direction along the slope
+    if (C.kind === 'terrain' || C.kind === 'dome') {
+      // free climbing: movement follows the camera-relative stick/keys in any direction along the surface
+      if (C.kind === 'dome' && C.c.dead) { P.state = 'air'; P.climb = null; return; }
       const wl = Math.hypot(w.x, w.z);
       let dx = 0, dz = 0;
       if (wl > 0.05) { dx = w.x / wl; dz = w.z / wl; }
-      else if (boost) { const [gx0, gz0] = terrainGrad(P.pos.x, P.pos.z); const l0 = Math.hypot(gx0, gz0) || 1; dx = -gx0 / l0; dz = -gz0 / l0; }
+      else if (boost) { const [gx0, gz0] = climbGrad(C, P.pos.x, P.pos.z); const l0 = Math.hypot(gx0, gz0) || 1; dx = gx0 / l0; dz = gz0 / l0; }
       if (dx || dz) {
-        const [gx, gz] = terrainGrad(P.pos.x, P.pos.z);
+        const [gx, gz] = climbGrad(C, P.pos.x, P.pos.z);
         const along = gx * dx + gz * dz; // rise per horizontal metre in the travel direction
         const spd = (boost ? 7.5 : 2.8) * Math.min(1, Math.max(wl, boost ? 1 : 0));
         const hs = spd / Math.sqrt(1 + along * along); // constant speed along the slope surface
         P.pos.x += dx * hs * dt; P.pos.z += dz * hs * dt;
       }
-      pushOut(P.pos, RAD, HEIGHT);
-      P.pos.y = terrainH(P.pos.x, P.pos.z);
-      const [g2x, g2z] = terrainGrad(P.pos.x, P.pos.z), s2 = Math.hypot(g2x, g2z);
-      if (s2 < 0.95) { P.state = 'ground'; P.climb = null; return; }
+      pushOut(P.pos, RAD, HEIGHT, C.kind === 'dome' ? C.c : null);
+      if (C.kind === 'dome' && Math.hypot(P.pos.x - C.c.x, P.pos.z - C.c.z) > C.c.dome.R * 0.97) { // slid off the rim
+        P.pos.y = terrainH(P.pos.x, P.pos.z); P.state = 'ground'; P.climb = null; return;
+      }
+      P.pos.y = climbH(C, P.pos.x, P.pos.z);
+      const [g2x, g2z] = climbGrad(C, P.pos.x, P.pos.z), s2 = Math.hypot(g2x, g2z);
+      if (s2 < 0.95) { if (C.kind === 'dome') P.pos.y = groundAt(P.pos.x, P.pos.z, P.pos.y + 0.6).h; P.state = 'ground'; P.climb = null; return; }
       C.nx = -g2x / s2; C.nz = -g2z / s2; // outward (downhill) normal of the slope
       P.yaw = Math.atan2(C.nx, C.nz); // always face the slope while climbing, never turn with movement
     } else {
@@ -220,6 +236,7 @@ function zipArrive(Z) {
   const n = Z.normal;
   if (n.y > 0.6) { P.pos.copy(Z.to); P.state = 'ground'; P.vel.set(0, 0, 0); return; }
   if (Z.col && Z.col.y1 - Z.to.y < 4.5) { P.pos.set(Z.to.x - n.x * (RAD + 0.6), Z.col.y1, Z.to.z - n.z * (RAD + 0.6)); P.state = 'ground'; P.vel.set(0, 0, 0); return; }
+  if (Z.col && Z.col.dome) { P.pos.copy(Z.to); if (startDome(Z.col, n.x, n.z)) return; }
   if (Z.col && Z.col.climb) { P.pos.copy(Z.to); if (startClimb('col', new THREE.Vector3(n.x, 0, n.z).normalize(), Z.col)) return; }
   if (!Z.col) { const [gx, gz] = terrainGrad(Z.to.x, Z.to.z); if (Math.hypot(gx, gz) > 0.95) { P.pos.copy(Z.to); P.pos.y = terrainH(P.pos.x, P.pos.z); if (startClimb('terrain', new THREE.Vector3(-gx, 0, -gz).normalize(), null)) return; } else { P.pos.copy(Z.to); P.pos.y = terrainH(Z.to.x, Z.to.z); P.state = 'ground'; return; } }
   P.state = 'air'; P.vel.set(0, 6, 0);
@@ -231,4 +248,4 @@ function hurt(n, from, env = false) {
   if (P.hp <= 0) { P.hp = 0; fn.die(); }
 }
 
-export { G, hurt, footDust, updatePlayer, wishDir };
+export { G, climbGrad, hurt, footDust, updatePlayer, wishDir };
